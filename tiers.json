@@ -74,7 +74,15 @@
   "Reddit Inc Blog Homepage",
   "Amazon Science homepage",
   "Julia Evans",
-  "Shtetl-Optimized"
+  "Shtetl-Optimized",
+  "Awesome Rust Weekly",
+  "Rust Bytes",
+  "Python Weekly",
+  "iOS Dev Weekly",
+  "Gamedev.js Weekly",
+  "NSHipster",
+  "Alejandro Saucedo - The Institute for Ethical AI & Machine Learning",
+  "Colin Eberhardt"
  ],
  "t3_keyword_gated": [
   "The Verge",
@@ -115,5 +123,6 @@
   "bun",
   "vite",
   "next.js"
- ]
+ ],
+ "_note": "Feeds not listed in any tier are treated as t3_keyword_gated. HN/Lobsters items are added by the pipeline as channel sources."
 }

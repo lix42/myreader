@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""myreader v0 pipeline (docs/decisions/0003, 0006).
+
+Steps (each resumable, each fits one short shell call):
+  fetch        delta-fetch Feedbin entries into data/entries.jsonl (rolling window)
+  extract      entries -> items (newsletter links extracted; trackers decoded/resolved, cached)
+  signals      HN + Lobsters: channel items and attention for candidate URLs
+  candidates   cluster -> stories, pre-score -> data/runs/<date>/candidates.json
+  finalize     merge Claude's llm.json, final score -> stories.jsonl, digest.json, state
+  sync-votes   votes.json (from artifact db) -> data/feedback.jsonl events
+Network: GET/HEAD only. Never follows links whose text/URL looks like unsubscribe/preferences/share.
+"""
+import base64, hashlib, html, json, math, os, re, sys, time, urllib.parse, urllib.request, urllib.error
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(ROOT, "data"); os.makedirs(DATA, exist_ok=True)
+P = lambda *a: os.path.join(DATA, *a)
+TIERS = json.load(open(os.path.join(ROOT, "tiers.json")))
+SIG = json.load(open(os.path.join(ROOT, "signals.json")))
+TH = SIG["thresholds"]
+NOW = datetime.now(timezone.utc)
+TODAY = os.environ.get("RUN_DATE") or datetime.now().strftime("%Y-%m-%d")
+UA = {"User-Agent": "myreader/0.1 (+personal news digest)"}
+
+def jload(p, d):
+    try: return json.load(open(p))
+    except (FileNotFoundError, json.JSONDecodeError): return d
+def jsave(p, o):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"; json.dump(o, open(tmp, "w"), ensure_ascii=False); os.replace(tmp, p)
+def jl_read(p):
+    if not os.path.exists(p): return []
+    return [json.loads(l) for l in open(p) if l.strip()]
+def jl_append(p, rows):
+    with open(p, "a") as f:
+        for r in rows: f.write(json.dumps(r, ensure_ascii=False) + "\n")
+def iso(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
+def sid(url): return hashlib.sha1(url.encode()).hexdigest()[:12]
+
+# ---------- tiers / publishers ----------
+def tier_of(title):
+    for t in ("t1_frontend", "t2_eng_ai", "t3_keyword_gated", "ignore"):
+        if title in TIERS.get(t, []): return t
+    return "t3_keyword_gated"
+PUB = {f: p for p, fs in SIG["publishers"].items() for f in fs}
+def publisher_of(feed_title): return PUB.get(feed_title, feed_title)
+KW = re.compile(r"\b(" + "|".join(re.escape(k) for k in TIERS.get("t3_keywords", [])) + r")\b", re.I)
+
+# ---------- URL canonicalization ----------
+DROP_Q = re.compile(r"^(utm_.*|ref|ref_src|source|fbclid|gclid|mc_cid|mc_eid|_hsenc|_hsmi|r|s|isFreemail|triedRedirect|publication_id|post_id|token|j|cid|sc_.*|trk|via|redirect|inbox|showWelcomeOnShare)$", re.I)
+def canon(u):
+    try: p = urllib.parse.urlsplit(html.unescape(u.strip()))
+    except ValueError: return None
+    if p.scheme not in ("http", "https") or not p.netloc: return None
+    host = p.netloc.lower().split(":")[0]
+    if host.startswith("www."): host = host[4:]
+    path = re.sub(r"/+$", "", p.path) or ""
+    m = re.match(r"^/pub/([^/]+)(/p/.*)$", path) if host == "open.substack.com" else None
+    if m: host, path = m.group(1) + ".substack.com", m.group(2)
+    q = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True) if not DROP_Q.match(k)]
+    return urllib.parse.urlunsplit(("https", host, path, urllib.parse.urlencode(q), ""))
+def host_of(u): return urllib.parse.urlsplit(u).netloc
+def is_primary(u):
+    h, hp = host_of(u), u.split("://", 1)[-1]
+    return any(h == d or h.endswith("." + d) for d in SIG["primary_domains"]) or \
+        any(re.match(p, hp) for p in SIG["primary_path_patterns"])
+def skip_url(u):
+    lu = u.lower()
+    if any(p in lu for p in SIG["skip_url_patterns"]): return True
+    h, hp = host_of(u), u.split("://", 1)[-1]
+    for d in SIG["skip_domains"]:
+        if ("/" in d and hp.startswith(d)) or h == d: return True
+    return False
+def skip_text(t):
+    t = t.lower().strip()
+    if not t: return True
+    for ph in SIG["skip_link_text"]:
+        if (" " in ph or len(ph) >= 9) and ph in t: return True
+        if t == ph: return True
+    return False
+
+# ---------- tracker decoding (no network) ----------
+def b64(s):
+    s = s.replace("-", "+").replace("_", "/"); s += "=" * (-len(s) % 4)
+    try: return base64.b64decode(s).decode("utf-8", "ignore")
+    except Exception: return ""
+def decode_tracker(u):
+    h = host_of(u)
+    if h == "tracking.tldrnewsletter.com":
+        m = re.search(r"/CL0/(.+?)/\d+/", u)
+        if m: return urllib.parse.unquote(m.group(1))
+    if "convertkit-mail" in h or h.endswith(".click.kit-mail.com"):
+        d = b64(u.rstrip("/").rsplit("/", 1)[-1])
+        if d.startswith("http"): return d
+    if h.startswith("buttondown"):
+        m = re.search(r"/c/([^/?#]+)", u)
+        d = b64(m.group(1)) if m else ""
+        m2 = re.search(r"(https?://\S+)", d)
+        if m2: return m2.group(1)
+    return None
+def needs_resolve(u):
+    h = host_of(u)
+    return any(h == d or h.endswith("." + d) for d in SIG["resolve_hosts"]) and "/p/" not in u
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+OPENER = urllib.request.build_opener(NoRedirect)
+def resolve(u, hops=5):
+    cur = u
+    for _ in range(hops):
+        for method in ("HEAD", "GET"):
+            try:
+                r = OPENER.open(urllib.request.Request(cur, headers=UA, method=method), timeout=8)
+                return cur  # 2xx: final
+            except urllib.error.HTTPError as e:
+                if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+                    nxt = urllib.parse.urljoin(cur, e.headers["Location"])
+                    if skip_url(nxt): return None
+                    cur = nxt; break
+                if method == "HEAD" and e.code in (403, 405, 400): continue
+                return cur if e.code < 500 else None
+            except Exception:
+                return None
+        else:
+            return cur
+        if not needs_resolve(cur) and not decode_tracker(cur): return cur
+    return cur
+
+# ---------- newsletter HTML -> link blocks ----------
+BLOCK = {"p", "li", "td", "div", "h1", "h2", "h3", "h4", "blockquote", "tr"}
+class LinkBlocks(HTMLParser):
+    def __init__(s):
+        super().__init__(); s.out = []; s.stack = []; s.href = None; s.atext = []; s.skip = 0
+    def handle_starttag(s, tag, attrs):
+        if tag in ("style", "script"): s.skip += 1
+        if tag in BLOCK: s.stack.append({"text": [], "links": []})
+        if tag == "a": s.href = dict(attrs).get("href"); s.atext = []
+    def handle_endtag(s, tag):
+        if tag in ("style", "script"): s.skip = max(0, s.skip - 1)
+        if tag == "a" and s.href:
+            if s.stack: s.stack[-1]["links"].append((s.href, " ".join("".join(s.atext).split())))
+            s.href = None
+        if tag in BLOCK and s.stack:
+            b = s.stack.pop(); txt = " ".join(" ".join(b["text"]).split())
+            for h, a in b["links"]: s.out.append((h, a, txt))
+            if s.stack: s.stack[-1]["text"].append(txt)
+    def handle_data(s, d):
+        if s.skip: return
+        if s.href is not None: s.atext.append(d)
+        if s.stack: s.stack[-1]["text"].append(d)
+
+# ---------- step: fetch ----------
+def cmd_fetch(budget=150):
+    sys.path.insert(0, ROOT)
+    import feedbin_fetch as fb
+    st = jload(P("state.json"), {})
+    ents = {e["id"]: e for e in jl_read(P("entries.jsonl"))}
+    if not ents and os.path.exists(os.path.join(ROOT, "cache", "entries.jsonl")):  # bootstrap
+        for e in jl_read(os.path.join(ROOT, "cache", "entries.jsonl")): ents[e["id"]] = e
+    cursor = st.get("cursor") or max((e["created_at"] for e in ents.values()), default=(NOW - timedelta(days=TH["window_days"])).isoformat())
+    since = (iso(cursor) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000000Z")
+    url = f"{fb.API}/entries.json?per_page=100&since={since}"; t0 = time.time(); n = 0
+    while url and time.time() - t0 < budget:
+        data, link, _ = fb.get(url)
+        for e in data or []: ents[e["id"]] = e; n += 1
+        url = fb.next_link(link)
+    cutoff = (NOW - timedelta(days=TH["window_days"] + 4)).isoformat()
+    keep = [e for e in ents.values() if e["created_at"] >= cutoff]
+    with open(P("entries.jsonl.tmp"), "w") as f:
+        for e in sorted(keep, key=lambda e: e["created_at"]): f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    os.replace(P("entries.jsonl.tmp"), P("entries.jsonl"))
+    st["cursor"] = max((e["created_at"] for e in keep), default=cursor)
+    st["fetch_complete"] = url is None; jsave(P("state.json"), st)
+    subs, _, _ = fb.get("/subscriptions.json"); jsave(P("subscriptions.json"), subs or [])
+    print(f"fetch: {n} fetched, {len(keep)} in window, complete={url is None}")
+
+# ---------- step: extract ----------
+def entry_items(e, feed_title):
+    tier = tier_of(feed_title)
+    if tier == "ignore": return [], []
+    pub = publisher_of(feed_title); published = e.get("published") or e["created_at"]
+    base = {"entry_id": e["id"], "feed": feed_title, "publisher": pub, "tier": tier, "published": published}
+    if "newsletters.feedbinusercontent.com" not in (e.get("url") or ""):
+        u = canon(e.get("url") or "")
+        if not u: return [], []
+        snip = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", e.get("summary") or "")).split())[:300]
+        return [dict(base, raw=e["url"], url=u, title=(e.get("title") or "").strip(), snippet=snip, kind="post")], []
+    p = LinkBlocks(); p.feed(e.get("content") or ""); items, pending, seen = [], [], set()
+    # essay-style newsletters (Substack etc.): the email itself is the article
+    selfu = next((canon(h) for h, _, _ in p.out if re.search(r"(substack\.com|/p/)[^?]*", html.unescape(h or "")) and "/p/" in (h or "") and "app-link" not in (h or "")), None)
+    if selfu:
+        items.append(dict(base, raw=selfu, url=selfu, title=(e.get("title") or "").strip(), snippet=" ".join(html.unescape(re.sub(r"<[^>]+>", " ", e.get("summary") or "")).split())[:300], kind="newsletter_post"))
+    for href, atext, block in p.out:
+        href = html.unescape(href or "")
+        if not href.startswith("http") or href in seen or skip_text(atext) or skip_url(href): continue
+        seen.add(href)
+        title = atext if len(atext.split()) >= 4 else (block[:140] or atext)
+        if len(title) < 12: continue
+        it = dict(base, raw=href, title=title, snippet=block[:300], kind="newsletter_link", newsletter=e.get("title"))
+        dec = decode_tracker(href)
+        if dec: it["raw_target"] = dec
+        elif needs_resolve(href): pending.append(href)
+        items.append(it)
+    return items, pending
+
+def cmd_extract(budget=140):
+    subs = {s["feed_id"]: s["title"] for s in jload(P("subscriptions.json"), []) or jload(os.path.join(ROOT, "cache", "subscriptions.json"), [])}
+    cutoff = (NOW - timedelta(days=TH["window_days"])).isoformat()
+    cache = jload(P("url_cache.json"), {}); items, pending = [], []
+    for e in jl_read(P("entries.jsonl")):
+        if (e.get("published") or e["created_at"]) < cutoff: continue
+        its, pend = entry_items(e, subs.get(e["feed_id"], "?")); items += its; pending += pend
+    todo = [u for u in dict.fromkeys(pending) if u not in cache]
+    t0 = time.time()
+    with ThreadPoolExecutor(12) as ex:
+        for i in range(0, len(todo), 48):
+            if time.time() - t0 > budget: break
+            chunk = todo[i:i + 48]
+            for u, r in zip(chunk, ex.map(resolve, chunk)): cache[u] = r
+            jsave(P("url_cache.json"), cache)
+    left = sum(1 for u in todo if u not in cache)
+    out = []
+    for it in items:
+        if it.get("kind") == "newsletter_post": out.append(it); continue
+        tgt = it.pop("raw_target", None) or (cache.get(it["raw"]) if needs_resolve(it["raw"]) else it["raw"])
+        if not tgt: continue
+        u = canon(tgt)
+        if not u or skip_url(u) or needs_resolve(u): continue
+        it["url"] = u; out.append(it)
+    jsave(P("items.json"), out)
+    print(f"extract: {len(out)} items, resolved cache {len(cache)}, unresolved left {left}" + (" (re-run extract)" if left else ""))
+
+# ---------- step: signals ----------
+def http_json(u):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=10) as r: return json.loads(r.read())
+    except Exception: return None
+def cmd_signals():
+    items = jload(P("items.json"), []); sigcache = jload(P("signals_cache.json"), {})
+    since = int((NOW - timedelta(days=2)).timestamp())
+    hn = http_json(f"https://hn.algolia.com/api/v1/search?tags=story&numericFilters=created_at_i>{since},points>={TH['hn_min_points_channel']}&hitsPerPage=100") or {}
+    ch = []
+    for h in hn.get("hits", []):
+        u = canon(h.get("url") or f"https://news.ycombinator.com/item?id={h['objectID']}")
+        ch.append({"url": u, "title": h.get("title"), "publisher": "hn", "feed": "Hacker News", "tier": "channel", "kind": "hn",
+                   "published": h.get("created_at"), "snippet": "", "hn": {"points": h.get("points", 0), "comments": h.get("num_comments", 0), "id": h["objectID"]}})
+    lob = http_json("https://lobste.rs/hottest.json") or []
+    for s in lob:
+        if not s.get("url"): continue
+        ch.append({"url": canon(s["url"]), "title": s["title"], "publisher": "lobsters", "feed": "Lobsters", "tier": "channel", "kind": "lobsters",
+                   "published": s.get("created_at"), "snippet": " ".join(s.get("tags", [])), "lobsters": {"score": s.get("score", 0), "comments": s.get("comment_count", 0), "tags": s.get("tags", [])}})
+    # attention for feed URLs (cached 6h); only URLs with corroboration>=1 non-t3 or primary
+    urls = list(dict.fromkeys(i["url"] for i in items if i["tier"] != "t3_keyword_gated" or KW.search(i["title"] or "")))
+    stale = [u for u in urls if u not in sigcache or time.time() - sigcache[u]["t"] > 6 * 3600][:400]
+    def q(u):
+        r = http_json("https://hn.algolia.com/api/v1/search?tags=story&restrictSearchableAttributes=url&hitsPerPage=5&query=" + urllib.parse.quote(u.split("://", 1)[1]))
+        hits = [h for h in (r or {}).get("hits", []) if canon(h.get("url") or "") == u]
+        best = max(hits, key=lambda h: h.get("points") or 0, default=None)
+        return u, {"t": time.time(), "points": (best or {}).get("points") or 0, "comments": (best or {}).get("num_comments") or 0, "id": (best or {}).get("objectID")}
+    with ThreadPoolExecutor(10) as ex:
+        for u, v in ex.map(q, stale): sigcache[u] = v
+    jsave(P("signals_cache.json"), sigcache); jsave(P("channel_items.json"), ch)
+    print(f"signals: {len(ch)} channel items (hn {len(hn.get('hits', []))}, lobsters {len(lob)}), attention looked up {len(stale)}")
+
+# ---------- step: candidates ----------
+def pre_score(s):
+    pubs = {p for p in s["publishers"] if p not in ("hn", "lobsters")}
+    pts = s["hn"]["points"] + s["lobsters"]["score"]
+    return len(pubs) + (1.0 if s["primary"] else 0) + 0.6 * math.log1p(pts) / math.log(10)
+def build_stories():
+    items = jload(P("items.json"), []) + jload(P("channel_items.json"), [])
+    sigcache = jload(P("signals_cache.json"), {}); stories = {}
+    for it in items:
+        if not it.get("url"): continue
+        s = stories.setdefault(it["url"], {"id": sid(it["url"]), "url": it["url"], "titles": [], "sources": [], "publishers": set(),
+                                         "tiers": set(), "snippets": [], "hn": {"points": 0, "comments": 0, "id": None},
+                                         "lobsters": {"score": 0, "comments": 0, "tags": []}, "primary": is_primary(it["url"]), "earliest": it.get("published") or ""})
+        if it.get("title") and it["title"] not in s["titles"]: s["titles"].append(it["title"])
+        if it.get("snippet") and len(s["snippets"]) < 3 and it["snippet"] not in s["snippets"]: s["snippets"].append(it["snippet"])
+        s["sources"].append({k: it.get(k) for k in ("publisher", "feed", "tier", "kind", "published", "newsletter")})
+        s["publishers"].add(it["publisher"]); s["tiers"].add(it["tier"])
+        if it.get("published") and (not s["earliest"] or it["published"] < s["earliest"]): s["earliest"] = it["published"]
+        if it.get("hn") and it["hn"]["points"] > s["hn"]["points"]: s["hn"] = it["hn"]
+        if it.get("lobsters"): s["lobsters"] = it["lobsters"]
+    for s in stories.values():
+        c = sigcache.get(s["url"])
+        if c and c["points"] > s["hn"]["points"]: s["hn"] = {"points": c["points"], "comments": c["comments"], "id": c["id"]}
+    out = []
+    for s in stories.values():
+        only_t3 = s["tiers"] <= {"t3_keyword_gated"}
+        if only_t3 and not any(KW.search(t) for t in s["titles"]) and s["hn"]["points"] < TH["t3_ext_points"]: continue
+        s["pre"] = round(pre_score(s), 3); out.append(s)
+    return out
+def cmd_candidates(n=100):
+    ss = jload(P("story_state.json"), {}); stories = build_stories()
+    for s in stories:
+        st = ss.get(s["id"], {}); s["first_seen"] = st.get("first_seen", TODAY); s["reported"] = st.get("reported", [])
+    stories.sort(key=lambda s: -s["pre"])
+    pick = [s for s in stories if not s["reported"]][:n]
+    extra = [s for s in stories if not s["reported"] and s not in pick and s["tiers"] & {"channel", "t2_eng_ai"} and s["hn"]["points"] >= 150][:30]
+    def slim(s):
+        return {"id": s["id"], "url": s["url"], "titles": s["titles"][:3], "snippets": s["snippets"][:2], "pre": s["pre"],
+                "publishers": sorted(s["publishers"]), "tiers": sorted(s["tiers"]), "primary": s["primary"],
+                "hn": s["hn"], "lobsters": s["lobsters"]["score"], "earliest": (s["earliest"] or "")[:10], "first_seen": s["first_seen"]}
+    run = P("runs", TODAY); os.makedirs(run, exist_ok=True)
+    jsave(os.path.join(run, "candidates.json"), [slim(s) for s in pick + extra])
+    jsave(os.path.join(run, "all_stories.json"), [dict(slim(s), sources=s["sources"]) for s in stories])
+    print(f"candidates: {len(pick) + len(extra)} of {len(stories)} stories -> data/runs/{TODAY}/candidates.json")
+
+# ---------- step: finalize ----------
+def final_score(f, density):
+    """Impact gates attention: corroboration/attention without substance stays low (0003, v0.1)."""
+    corr = min(f["independent_publishers"] / density, 3.0)
+    ext = min(math.log10(1 + f["hn_points"] + f["lobsters"]) / 3.0, 1.0)
+    base = 1.5 * corr + 1.0 * f["primary"] + 1.5 * ext
+    return round(2.0 * f["impact"] + base * (0.2 + 0.8 * f["impact"]), 3)
+def cmd_finalize():
+    run = P("runs", TODAY)
+    cands = {c["id"]: c for c in jload(os.path.join(run, "candidates.json"), [])}
+    llm = jload(os.path.join(run, "llm.json"), None)
+    if llm is None: sys.exit("missing llm.json")
+    # merge stories Claude marked as the same entity
+    groups = {}
+    for i, v in llm.items():
+        if i not in cands: continue
+        root = v.get("merge_into") if v.get("merge_into") in cands else i
+        groups.setdefault(root, []).append(i)
+    ss = jload(P("story_state.json"), {}); st0 = jload(P("state.json"), {})
+    # idempotent re-run of the same day: drop this run's previous output first
+    for v in ss.values(): v["reported"] = [d for d in v.get("reported", []) if d != TODAY]
+    prev = [r for r in jl_read(P("stories.jsonl")) if r.get("run") != TODAY]
+    with open(P("stories.jsonl"), "w") as fh:
+        for r in prev: fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    last = st0.get("prev_digest_date") if st0.get("last_digest_date") == TODAY else st0.get("last_digest_date")
+    rows, scored = [], []
+    for root, ids in groups.items():
+        meta = llm[root]; cs = [cands[i] for i in ids]
+        pubs = {p for c in cs for p in c["publishers"] if p not in ("hn", "lobsters")}
+        area = meta.get("area", "other")
+        f = {"independent_publishers": len(pubs), "primary": int(any(c["primary"] for c in cs)), "impact": float(meta.get("impact", 0)),
+             "hn_points": max(c["hn"]["points"] for c in cs), "lobsters": max(c["lobsters"] for c in cs), "area": area,
+             "impact_type": meta.get("impact_type"), "pre": max(c["pre"] for c in cs)}
+        # density follows where the coverage comes from, not the story's area
+        dens = SIG["area_density"]["frontend"] if any("t1_frontend" in c["tiers"] for c in cs) else SIG["area_density"]["default"]
+        sc = final_score(f, dens); first = min(c["first_seen"] for c in cs)
+        hn_id = next((c["hn"]["id"] for c in cs if c["hn"]["id"]), None)
+        rec = {"run": TODAY, "story_id": root, "merged": ids, "url": cands[root]["url"], "title": meta.get("title") or cands[root]["titles"][0],
+               "summary": meta.get("summary", ""), "entity_key": meta.get("entity_key"), "score": sc, "features": f,
+               "publishers": sorted(pubs), "first_seen": first, "hn_id": hn_id}
+        rows.append(rec); scored.append(rec)
+    jl_append(P("stories.jsonl"), rows)
+    for c in cands.values(): ss.setdefault(c["id"], {"first_seen": c["first_seen"], "reported": []})
+    scored.sort(key=lambda r: -r["score"]); used = set(); sections = []
+    def take(pred, lim):
+        out = [r for r in scored if r["story_id"] not in used and pred(r)][:lim]; used.update(r["story_id"] for r in out); return out
+    new = take(lambda r: r["first_seen"] == TODAY and r["features"]["area"] == "frontend" and r["score"] >= TH["new"], 10)
+    conf = take(lambda r: r["first_seen"] != TODAY and r["features"]["area"] == "frontend" and r["score"] >= TH["confirmed"], 8)
+    other = take(lambda r: r["features"]["area"] != "frontend" and r["score"] >= TH["other_area_min"], TH["other_area_max"])
+    def card(r):
+        return {"id": r["story_id"], "title": r["title"], "url": r["url"], "summary": r["summary"], "area": r["features"]["area"],
+                "impact_type": r["features"]["impact_type"], "score": r["score"], "sources": r["publishers"][:6],
+                "hn": {"points": r["features"]["hn_points"], "url": f"https://news.ycombinator.com/item?id={r['hn_id']}"} if r["hn_id"] else None}
+    for key, title, rs in (("new", "New today: frontend", new), ("confirmed", "Confirmed this week: frontend", conf), ("other", "Outside frontend", other)):
+        sections.append({"key": key, "title": title, "stories": [card(r) for r in rs]})
+        for r in rs:
+            for i in r["merged"]: ss.setdefault(i, {"first_seen": r["first_seen"], "reported": []})["reported"].append(TODAY)
+    digest = {"date": TODAY, "generated_at": NOW.isoformat(), "since": last, "sections": sections,
+              "stats": {"candidates": len(cands), "stories_scored": len(scored)}}
+    jsave(os.path.join(run, "digest.json"), digest); jsave(P("story_state.json"), ss)
+    st = jload(P("state.json"), {})
+    if st.get("last_digest_date") != TODAY: st["prev_digest_date"] = st.get("last_digest_date")
+    st["last_digest_date"] = TODAY; jsave(P("state.json"), st)
+    print(f"finalize: {sum(len(s['stories']) for s in sections)} stories in digest ({', '.join(k['key'] + '=' + str(len(k['stories'])) for k in sections)})")
+
+# ---------- step: sync-votes ----------
+def cmd_sync_votes(path):
+    votes = jload(path, []); st = jload(P("state.json"), {}); last = st.get("last_vote_sync", "")
+    idx = {}
+    for r in jl_read(P("stories.jsonl")): idx[r["story_id"]] = r
+    ev = []
+    for v in votes:
+        d = v.get("data", v); ts = d.get("updatedAt") or v.get("updatedAt") or ""
+        if ts <= last: continue
+        sidv = v.get("id") or d.get("story_id"); r = idx.get(sidv, {})
+        ev.append({"ts": ts, "story_id": sidv, "vote": d.get("vote"), "digest_date": d.get("digest_date"), "url": r.get("url"),
+                   "title": r.get("title"), "area": r.get("features", {}).get("area"), "score": r.get("score"), "features": r.get("features")})
+    ev.sort(key=lambda e: e["ts"]); jl_append(P("feedback.jsonl"), ev)
+    if ev: st["last_vote_sync"] = ev[-1]["ts"]; jsave(P("state.json"), st)
+    print(f"sync-votes: {len(ev)} new vote events")
+
+if __name__ == "__main__":
+    c = sys.argv[1] if len(sys.argv) > 1 else ""
+    {"fetch": cmd_fetch, "extract": cmd_extract, "signals": cmd_signals, "candidates": cmd_candidates, "finalize": cmd_finalize}.get(c, lambda: None)() \
+        if c != "sync-votes" else cmd_sync_votes(sys.argv[2])
+    if c not in ("fetch", "extract", "signals", "candidates", "finalize", "sync-votes"): print(__doc__)
