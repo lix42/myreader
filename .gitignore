@@ -3,6 +3,7 @@
 .env*
 # raw fetched data (copyrighted content + personal reading history)
 cache/
+data/
 # python
 __pycache__/
 *.pyc
