@@ -47,6 +47,15 @@ score = w_corr * independent_publishers        # weighted per area by coverage d
 - Every scored story's features are logged to a JSONL file, so the weights can be fit to feedback later.
   The rules are a stopgap; the logged features are the long-term asset.
 
+## Scoring v0.1 (implemented 2026-11-25, supersedes the additive formula above)
+The first run showed additive scoring lets heavy corroboration carry off-topic posts. Impact now gates:
+```
+base  = 1.5 * min(publishers / density, 3) + 1.0 * primary + 1.5 * min(log10(1 + hn + lobsters) / 3, 1)
+score = 2.0 * impact + base * (0.2 + 0.8 * impact)
+```
+`density` = 3 when any corroborating source is a t1 frontend feed, else 1. The density follows where the coverage
+comes from, not the story's area. Thresholds: frontend sections ≥ 2.0, outside frontend ≥ 2.0 (top 8).
+
 ## Digest shape (follows from the lag)
 - **New today**: fresh primary sources and high-impact items with a provisional score.
 - **Confirmed this week**: stories whose corroboration crossed the threshold since the last digest.
