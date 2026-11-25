@@ -1,0 +1,8 @@
+# secrets
+*.env
+.env*
+# raw fetched data (copyrighted content + personal reading history)
+cache/
+# python
+__pycache__/
+*.pyc
