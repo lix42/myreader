@@ -1,0 +1,10 @@
+{
+ "_note": "Stated interests override learned ones. -1 = mute (hidden unless impact >= mute_impact_floor), 0 = neutral, +1 = strong interest. Tags are lowercase slugs as produced by the classify step.",
+ "mute_impact_floor": 0.85,
+ "rank_weight": 0.4,
+ "stated": {
+  "solid": 1.0,
+  "astro": 0.1,
+  "angular": -1.0
+ }
+}

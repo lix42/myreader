@@ -5,15 +5,21 @@ Run all shell steps on the Mac (device shell) in the `reader` folder. `D` = toda
 Rules: GET-only against Feedbin; never print `feedbin.env`; never delete files; don't push git anywhere.
 
 1. **Fetch**: `python3 pipeline.py fetch`
-2. **Sync votes** (0006): `db_query` the page's `votes` collection, ordered by `updatedAt`, limit 1000. Write the
-   returned documents as a JSON array of `{id, data}` to `data/runs/D/votes.json` (a python one-liner writing
-   json.dumps of what you read; `mkdir -p` first), then `python3 pipeline.py sync-votes data/runs/D/votes.json`.
+2. **Sync feedback** (0006, 0007): `db_query` the page's `votes` collection (ordered by `updatedAt`, limit 1000) and the
+   `events` collection (documents are per digest date with `opens` and `seen` maps; read all of them, limit 100). Write
+   `{"votes": [{id, data}...], "events": [{id, data}...]}` to `data/runs/D/feedback.json` (`mkdir -p` first; use a python
+   one-liner with json.dumps of what you read), then run `python3 pipeline.py sync-votes data/runs/D/feedback.json`
+   and `python3 pipeline.py interests`.
 3. **Extract**: `python3 pipeline.py extract`. Repeat while it says "re-run extract".
 4. **Signals**: `python3 pipeline.py signals`
 5. **Candidates**: `python3 pipeline.py candidates`, then print `data/runs/D/candidates.json` compactly
    (id, pre, primary, hn points, publishers, first title, url, first snippet).
 6. **Classify**: write `data/runs/D/llm.json` with an entry for **every** candidate id:
-   `{"<id>": {"area", "impact", "impact_type", "title"?, "summary"?, "merge_into"?, "entity_key"?}}`
+   `{"<id>": {"area", "impact", "impact_type", "tags", "title"?, "summary"?, "merge_into"?, "entity_key"?}}`
+   - `tags` (required, 2–5 lowercase slugs): the specific entities first (`solid`, `astro`, `angular`, `react`, `nextjs`,
+     `webkit`, `chrome`, `nodejs`, `claude`, `openai`, `rust`...), then 1–2 topics (`signals`, `css-feature`,
+     `supply-chain`, `ai-agents`, `framework-release`...). Reuse slugs that already appear in `interests.json` and
+     `data/interests_learned.json`; never coin a synonym for an existing slug.
    - `area`: frontend | ai | rust | mobile | security | infra | systems | industry | science | other.
      Node/Deno/Bun, browsers, web platform, JS/TS tooling, and React Native libraries in web newsletters count as frontend;
      pure native mobile counts as mobile.
@@ -23,7 +29,8 @@ Rules: GET-only against Feedbin; never print `feedbin.env`; never delete files; 
    - `merge_into`: the id of the canonical story when several candidates cover the same thing (same release or incident).
    - `title` + `summary` (1–2 sentences, why it matters to a senior frontend engineer, facts only from the snippet/title)
      for every story with impact ≥ 0.4 or HN ≥ 300. Never invent details.
-7. **Finalize**: `python3 pipeline.py finalize`, then print `data/runs/D/digest.json`.
+7. **Finalize**: `python3 pipeline.py finalize` (applies stated + learned interests; muted tags are hidden unless
+   impact ≥ 0.85, and listed under `muted`), then print `data/runs/D/digest.json`.
 8. **Publish**: `db_get` `digests/D` (for ifVersion if it exists), then `db_write` op `set` at `digests/D` with the digest
    JSON as the document. Copy it exactly as printed.
 9. **Commit**: no commit is needed for data (`data/` is gitignored). Only commit if you changed code/config, and say so.

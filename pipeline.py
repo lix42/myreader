@@ -7,7 +7,8 @@ Steps (each resumable, each fits one short shell call):
   signals      HN + Lobsters: channel items and attention for candidate URLs
   candidates   cluster -> stories, pre-score -> data/runs/<date>/candidates.json
   finalize     merge Claude's llm.json, final score -> stories.jsonl, digest.json, state
-  sync-votes   votes.json (from artifact db) -> data/feedback.jsonl events
+  sync-votes   votes + opens/seen (from artifact db) -> data/feedback.jsonl events
+  interests    feedback x story tags -> data/interests_learned.json (0007)
 Network: GET/HEAD only. Never follows links whose text/URL looks like unsubscribe/preferences/share.
 """
 import base64, hashlib, html, json, math, os, re, sys, time, urllib.parse, urllib.request, urllib.error
@@ -335,22 +336,31 @@ def cmd_finalize():
     with open(P("stories.jsonl"), "w") as fh:
         for r in prev: fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     last = st0.get("prev_digest_date") if st0.get("last_digest_date") == TODAY else st0.get("last_digest_date")
-    rows, scored = [], []
+    rows, scored, mutedl = [], [], []
+    icfg, ilearned = load_interests()
     for root, ids in groups.items():
         meta = llm[root]; cs = [cands[i] for i in ids]
         pubs = {p for c in cs for p in c["publishers"] if p not in ("hn", "lobsters")}
         area = meta.get("area", "other")
         f = {"independent_publishers": len(pubs), "primary": int(any(c["primary"] for c in cs)), "impact": float(meta.get("impact", 0)),
              "hn_points": max(c["hn"]["points"] for c in cs), "lobsters": max(c["lobsters"] for c in cs), "area": area,
-             "impact_type": meta.get("impact_type"), "pre": max(c["pre"] for c in cs)}
+             "impact_type": meta.get("impact_type"), "pre": max(c["pre"] for c in cs),
+             "tags": sorted({t.lower() for i2 in ids for t in (llm.get(i2, {}).get("tags") or [])})}
         # density follows where the coverage comes from, not the story's area
         dens = SIG["area_density"]["frontend"] if any("t1_frontend" in c["tiers"] for c in cs) else SIG["area_density"]["default"]
         sc = final_score(f, dens); first = min(c["first_seen"] for c in cs)
+        iv, itag, isrc = interest_of(f["tags"], area, icfg, ilearned)
+        f.update({"interest": iv, "interest_tag": itag, "interest_src": isrc, "score_base": sc})
+        muted = iv <= -0.8 and f["impact"] < icfg.get("mute_impact_floor", 0.85)
+        sc = round(sc * (1 + icfg.get("rank_weight", 0.4) * iv), 3)
         hn_id = next((c["hn"]["id"] for c in cs if c["hn"]["id"]), None)
         rec = {"run": TODAY, "story_id": root, "merged": ids, "url": cands[root]["url"], "title": meta.get("title") or cands[root]["titles"][0],
                "summary": meta.get("summary", ""), "entity_key": meta.get("entity_key"), "score": sc, "features": f,
                "publishers": sorted(pubs), "first_seen": first, "hn_id": hn_id}
-        rows.append(rec); scored.append(rec)
+        rec["muted"] = muted; rows.append(rec)
+        if muted:
+            if sc >= 1.0: mutedl.append({"title": rec["title"], "tag": itag})
+        else: scored.append(rec)
     jl_append(P("stories.jsonl"), rows)
     for c in cands.values(): ss.setdefault(c["id"], {"first_seen": c["first_seen"], "reported": []})
     scored.sort(key=lambda r: -r["score"]); used = set(); sections = []
@@ -362,37 +372,93 @@ def cmd_finalize():
     def card(r):
         return {"id": r["story_id"], "title": r["title"], "url": r["url"], "summary": r["summary"], "area": r["features"]["area"],
                 "impact_type": r["features"]["impact_type"], "score": r["score"], "sources": r["publishers"][:6],
+                "tags": r["features"].get("tags", [])[:5], "interest": r["features"].get("interest", 0), "interest_tag": r["features"].get("interest_tag"),
                 "hn": {"points": r["features"]["hn_points"], "url": f"https://news.ycombinator.com/item?id={r['hn_id']}"} if r["hn_id"] else None}
     for key, title, rs in (("new", "New today: frontend", new), ("confirmed", "Confirmed this week: frontend", conf), ("other", "Outside frontend", other)):
         sections.append({"key": key, "title": title, "stories": [card(r) for r in rs]})
         for r in rs:
             for i in r["merged"]: ss.setdefault(i, {"first_seen": r["first_seen"], "reported": []})["reported"].append(TODAY)
     digest = {"date": TODAY, "generated_at": NOW.isoformat(), "since": last, "sections": sections,
-              "stats": {"candidates": len(cands), "stories_scored": len(scored)}}
+              "muted": mutedl[:20], "stats": {"candidates": len(cands), "stories_scored": len(scored) + len(mutedl)}}
     jsave(os.path.join(run, "digest.json"), digest); jsave(P("story_state.json"), ss)
     st = jload(P("state.json"), {})
     if st.get("last_digest_date") != TODAY: st["prev_digest_date"] = st.get("last_digest_date")
     st["last_digest_date"] = TODAY; jsave(P("state.json"), st)
     print(f"finalize: {sum(len(s['stories']) for s in sections)} stories in digest ({', '.join(k['key'] + '=' + str(len(k['stories'])) for k in sections)})")
 
-# ---------- step: sync-votes ----------
-def cmd_sync_votes(path):
-    votes = jload(path, []); st = jload(P("state.json"), {}); last = st.get("last_vote_sync", "")
+
+# ---------- interests (0007) ----------
+def load_interests():
+    cfg = jload(os.path.join(ROOT, "interests.json"), {"stated": {}, "rank_weight": 0.4, "mute_impact_floor": 0.85})
+    learned = jload(P("interests_learned.json"), {})
+    return cfg, learned
+def interest_of(tags, area, cfg, learned):
+    """Most specific stated tag wins; else strongest learned tag; else area. Returns (value, tag, source)."""
+    for t in tags:
+        if t in cfg["stated"]: return float(cfg["stated"][t]), t, "stated"
+    best = max(((learned[t]["value"], t) for t in tags if t in learned), key=lambda x: abs(x[0]), default=None)
+    if best: return best[0], best[1], "learned"
+    # area fallback: damped, and only with enough data (positive-only feedback inflates whole areas)
+    if area in learned and learned[area]["n"] >= 5: return round(0.5 * learned[area]["value"], 3), area, "learned-area"
+    return 0.0, None, None
+def story_labels():
+    """Per-story label from feedback events: latest non-zero vote (+-3) > open (+1) > seen-not-opened (-0.5)."""
+    lab = {}
+    for e in jl_read(P("feedback.jsonl")):
+        k, i = e.get("kind", "vote"), e["story_id"]
+        cur = lab.setdefault(i, {"vote": 0, "open": False, "seen": False})
+        if k == "vote": cur["vote"] = e.get("vote") or 0
+        elif k == "open": cur["open"] = True
+        elif k == "seen": cur["seen"] = True
+    out = {}
+    for i, c in lab.items():
+        out[i] = 3.0 * c["vote"] if c["vote"] else (1.0 if c["open"] else (-0.5 if c["seen"] else None))
+    return {i: v for i, v in out.items() if v is not None}
+def cmd_interests():
     idx = {}
     for r in jl_read(P("stories.jsonl")): idx[r["story_id"]] = r
+    agg = {}
+    for i, v in story_labels().items():
+        r = idx.get(i)
+        if not r: continue
+        f = r.get("features", {})
+        for t in set((f.get("tags") or []) + [f.get("area")]):
+            if not t: continue
+            a = agg.setdefault(t, {"sum": 0.0, "n": 0}); a["sum"] += v; a["n"] += 1
+    learned = {t: {"value": round(max(-1.0, min(1.0, a["sum"] / 3.0 / (a["n"] + 2))), 3), "n": a["n"]} for t, a in agg.items()}
+    jsave(P("interests_learned.json"), learned)
+    for t, v in sorted(learned.items(), key=lambda x: -x[1]["value"]): print(f"  {v['value']:+.2f}  n={v['n']:<3} {t}")
+
+# ---------- step: sync (votes + opens/seen) ----------
+def cmd_sync_votes(path):
+    """path: JSON {votes:[{id,data}], events:[{id:<date>, data:{opens:{sid:ts}, seen:{sid:ts}}}]} (a bare list = votes)."""
+    raw = jload(path, {}); votes = raw if isinstance(raw, list) else raw.get("votes", []); evdocs = [] if isinstance(raw, list) else raw.get("events", [])
+    st = jload(P("state.json"), {}); last = st.get("last_vote_sync", "")
+    idx = {}
+    for r in jl_read(P("stories.jsonl")): idx[r["story_id"]] = r
+    def row(kind, ts, sidv, extra):
+        r = idx.get(sidv, {})
+        return dict({"kind": kind, "ts": ts, "story_id": sidv, "url": r.get("url"), "title": r.get("title"),
+                     "area": r.get("features", {}).get("area"), "score": r.get("score"), "features": r.get("features")}, **extra)
     ev = []
     for v in votes:
-        d = v.get("data", v); ts = d.get("updatedAt") or v.get("updatedAt") or ""
+        d = v.get("data", v); ts = d.get("updatedAt") or ""
         if ts <= last: continue
-        sidv = v.get("id") or d.get("story_id"); r = idx.get(sidv, {})
-        ev.append({"ts": ts, "story_id": sidv, "vote": d.get("vote"), "digest_date": d.get("digest_date"), "url": r.get("url"),
-                   "title": r.get("title"), "area": r.get("features", {}).get("area"), "score": r.get("score"), "features": r.get("features")})
+        ev.append(row("vote", ts, v.get("id") or d.get("story_id"), {"vote": d.get("vote"), "digest_date": d.get("digest_date")}))
+    seen_keys = {(e.get("kind"), e["story_id"]) for e in jl_read(P("feedback.jsonl")) if e.get("kind") in ("open", "seen")}
+    for doc in evdocs:
+        d = doc.get("data", doc); date = doc.get("id") or d.get("date")
+        for kind, key in (("open", "opens"), ("seen", "seen")):
+            for sidv, ts in (d.get(key) or {}).items():
+                if (kind, sidv) in seen_keys: continue
+                seen_keys.add((kind, sidv)); ev.append(row(kind, ts, sidv, {"digest_date": date}))
     ev.sort(key=lambda e: e["ts"]); jl_append(P("feedback.jsonl"), ev)
-    if ev: st["last_vote_sync"] = ev[-1]["ts"]; jsave(P("state.json"), st)
-    print(f"sync-votes: {len(ev)} new vote events")
+    vts = [e["ts"] for e in ev if e["kind"] == "vote"]
+    if vts: st["last_vote_sync"] = max(vts); jsave(P("state.json"), st)
+    print(f"sync: {sum(e['kind']=='vote' for e in ev)} votes, {sum(e['kind']=='open' for e in ev)} opens, {sum(e['kind']=='seen' for e in ev)} seen")
 
 if __name__ == "__main__":
     c = sys.argv[1] if len(sys.argv) > 1 else ""
-    {"fetch": cmd_fetch, "extract": cmd_extract, "signals": cmd_signals, "candidates": cmd_candidates, "finalize": cmd_finalize}.get(c, lambda: None)() \
+    {"fetch": cmd_fetch, "extract": cmd_extract, "signals": cmd_signals, "candidates": cmd_candidates, "finalize": cmd_finalize, "interests": cmd_interests}.get(c, lambda: None)() \
         if c != "sync-votes" else cmd_sync_votes(sys.argv[2])
-    if c not in ("fetch", "extract", "signals", "candidates", "finalize", "sync-votes"): print(__doc__)
+    if c not in ("fetch", "extract", "signals", "candidates", "finalize", "sync-votes", "interests"): print(__doc__)
