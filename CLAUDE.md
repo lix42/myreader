@@ -1,0 +1,46 @@
+# CLAUDE.md
+
+Context for Claude sessions working in this repo, including the weekday scheduled digest run.
+
+## What this is
+Li's tech news routine. Li is a very senior frontend engineer, so write summaries and explanations at that level
+and skip the basics. Scope is important tech news in general, with frontend as the primary lens.
+Start with `README.md`, then `docs/decisions/` for why things are the way they are.
+
+## Hard rules
+- **Feedbin: GET only.** Never mark entries read, star, unsubscribe or change anything in the account.
+- **Never print, copy or move `feedbin.env`**, and never put credentials in code, output, commits or the artifact.
+- **Newsletter links**: never follow unsubscribe, preference, share or account links. Keep the `skip_*` filters in
+  `signals.json` ahead of any resolution, and decode trackers locally where possible.
+- **No git remote, no push.** The repo is local only. Commit locally with clear messages and end commit messages
+  with the session's Co-Authored-By trailer.
+- **Don't commit `data/`, `cache/` or secrets.** They hold copyrighted newsletter content and Li's reading and
+  feedback history.
+- **Don't delete files** without asking Li first.
+- **The digest page source is not kept in this repo** (Li's choice). Edit the artifact directly.
+
+## Working conventions
+- **Decisions**: a non-trivial change to scope, scoring, data or architecture gets a new record in
+  `docs/decisions/NNNN-*.md` (context → decision → consequences). Supersede old records instead of rewriting their history.
+- **Config over code**: tiers, publishers, thresholds and interests live in the JSON files. Tune those first.
+- **`interests.json` is Li's.** Only change stated interests when Li states them. Learned interests go to
+  `data/interests_learned.json`.
+- **Pipeline steps are resumable and idempotent per run date.** `finalize` can be re-run for the same day. Each
+  shell step must fit one short call (about 150 s).
+- **Scoring is deterministic in `pipeline.py`.** The LLM step only supplies features (area, impact, tags,
+  merges, summary) through `llm.json`. Never hand-edit scores.
+- **Summaries**: only facts from the title or snippet. Never invent details. Say why it matters, in 1–2 sentences.
+- **Tags**: lowercase slugs, entities first, reuse existing slugs. A synonym splits the learned signal.
+- **Don't republish a digest Li has already seen** with a different story set. Ranking changes apply from the next run.
+
+## Known quirks
+- Feedbin paginates with a non-standard `Links` header, and `since` filters on `created_at`, not `published`
+  (re-imported archives look new).
+- Cooperpress newsletters (JavaScript Weekly, Frontend Focus, Node Weekly, React Status) count as **one** publisher.
+- Reddit and Bluesky refuse unauthenticated requests. They're deferred to a future self-hosted service.
+- Feedback is positive-unlabeled. Li rarely presses 👎, so opens and seen-but-skipped stories carry the
+  negative signal (0007).
+
+## Where things are headed
+A self-hosted service (own RSS fetcher, newsletter receiver, social tracking, source expansion from post → author →
+channels) will eventually replace the Feedbin and Mac-awake dependency (0004, 0005).
