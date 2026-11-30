@@ -31,8 +31,16 @@ Rules: GET-only against Feedbin; never print `feedbin.env`; never delete files; 
      for every story with impact ≥ 0.4 or HN ≥ 300. Never invent details.
 7. **Finalize**: `python3 pipeline.py finalize` (applies stated + learned interests; muted tags are hidden unless
    impact ≥ 0.85, and listed under `muted`), then print `data/runs/D/digest.json`.
+7b. **Demo ideas**: for published stories that introduce a concrete web API or platform feature (HTML/CSS/JS, browser
+   APIs, or React/Solid/etc. features) that could be shown in a small live demo, append an entry to `demo-ideas.md`
+   under "Backlog" in the existing format (feature, source link + digest date + story id, why, demo angle,
+   `Status: idea`). Facts from the title/snippet only. Skip anything already listed (match by URL). Also add any story
+   Li calls out for the demo project.
 8. **Publish**: `db_get` `digests/D` (for ifVersion if it exists), then `db_write` op `set` at `digests/D` with the digest
    JSON as the document. Copy it exactly as printed.
 9. **Commit**: no commit is needed for data (`data/` is gitignored). Only commit if you changed code/config, and say so.
+   **Follow-up replies**: if Li replies in the run's session saying they reacted to the digest (votes, opens),
+   re-run step 2 right away (re-read `votes` and `events`, rewrite `feedback.json`, `sync-votes`, `interests`) and
+   report the new counts. Don't republish the digest.
 10. **Report**: one short message with the page link, the top 3 titles, and any step that failed or looked off
     (e.g. 0 items fetched, resolver failures, Feedbin 401).
