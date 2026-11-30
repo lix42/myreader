@@ -300,8 +300,10 @@ def cmd_candidates(n=100):
     for s in stories:
         st = ss.get(s["id"], {}); s["first_seen"] = st.get("first_seen", TODAY); s["reported"] = st.get("reported", [])
     stories.sort(key=lambda s: -s["pre"])
-    pick = [s for s in stories if not s["reported"]][:n]
-    extra = [s for s in stories if not s["reported"] and s not in pick and s["tiers"] & {"channel", "t2_eng_ai"} and s["hn"]["points"] >= 150][:30]
+    # only earlier days count as reported: a same-day re-run must see the same pool finalize resets
+    def done(s): return any(d != TODAY for d in s["reported"])
+    pick = [s for s in stories if not done(s)][:n]
+    extra = [s for s in stories if not done(s) and s not in pick and s["tiers"] & {"channel", "t2_eng_ai"} and s["hn"]["points"] >= 150][:30]
     def slim(s):
         return {"id": s["id"], "url": s["url"], "titles": s["titles"][:3], "snippets": s["snippets"][:2], "pre": s["pre"],
                 "publishers": sorted(s["publishers"]), "tiers": sorted(s["tiers"]), "primary": s["primary"],
