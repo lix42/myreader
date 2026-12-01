@@ -102,9 +102,12 @@ Finish with one short message: the page link, the top 3 story titles, and anythi
 **First run check**: fire the task once by hand and confirm a `digests/<today>` document appears on the page and
 `state-push` reported changed rows.
 
-## 6. Cutover from the Mac (one time, no Mac needed)
+## 6. Cutover from the Mac (one time)
 
-Only one runtime may be active.
+Only one runtime may be active. Done on 2026-12-01 from a zip of the Mac's `data/`: unpack it into `data/` of a
+fresh checkout (state files only), `python3 pipeline.py state-push`, then verify with `state-pull` into a clean copy.
+
+Without a `data/` export:
 
 1. Turn off the Mac "Tech news digest" scheduled task in the Claude desktop app.
 2. Pull the page db into a scratch dir: `ArtifactData list` of `digests`, `votes` and `events` (`limit: 1000`,

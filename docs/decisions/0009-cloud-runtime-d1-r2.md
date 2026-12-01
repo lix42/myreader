@@ -40,6 +40,7 @@ Date: 2026-12-01 · Status: accepted. Supersedes the runtime and repo bullets of
 - D1 tables mirror today's files, not a final model for many sources. New sources get new tables or a
   `source` column through migrations, and the 0005 service (likely a Cloudflare Worker) can use the same D1.
 - `data/` stays out of git. `demo-ideas.md` was removed from the repo (Li, 2026-12-01); R2 is the only copy.
-- Li chose not to seed from the Mac. D1 is rebuilt once from the digest page db (`state-rebuild`): published
-  stories, their report dates, votes and opens come back; first-seen dates of stories that were never published,
-  and the link cache, do not. The first runs may label more stories as new.
+- D1 was seeded on 2026-12-01 from an export of the Mac's `data/` (state after the 2026-12-01 run: 301 story
+  states, 360 scored stories, 63 feedback events, 73 learned tags, 1218 cached links). The Mac is not used after that.
+  `state-rebuild` (from the digest page db) remains as a fallback when no `data/` export exists; it cannot recover
+  first-seen dates of never-published stories or the link cache.
