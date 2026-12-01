@@ -26,18 +26,19 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 
 | Path | What |
 | --- | --- |
-| `pipeline.py` | The pipeline: `fetch`, `extract`, `signals`, `candidates`, `finalize`, `sync-votes`, `interests` |
+| `pipeline.py` | The pipeline: `fetch`, `extract`, `signals`, `candidates`, `finalize`, `sync-votes`, `interests`, `db-import`, `db-seed` |
 | `feedbin_fetch.py` | Read-only Feedbin v2 client (GET only); also used for one-off exploration pulls |
 | `analyze.py` | Exploratory stats over `cache/` |
 | `tiers.json` | Source tiers (t1 frontend, t2 eng/AI, t3 keyword-gated, ignore) and the t3 keyword gate |
 | `signals.json` | Publisher groups, primary-source domains, link filters, thresholds |
 | `interests.json` | Stated interests (`-1` mute … `+1` strong), edited by hand |
 | `RUNBOOK.md` | What the scheduled run does, step by step |
-| `docs/decisions/` | Decision records (0001–0007) |
+| `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
+| `docs/decisions/` | Decision records (0001–0008) |
 | `docs/findings/` | Dated write-ups from exploration |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
-| `feedbin.env` *(gitignored)* | Feedbin credentials |
+| `feedbin.env` *(gitignored)* | Feedbin credentials (or env vars, see below) |
 
 ## Running by hand
 
@@ -50,10 +51,12 @@ python3 pipeline.py candidates     # → data/runs/<date>/candidates.json
 python3 pipeline.py finalize       # → data/runs/<date>/digest.json
 ```
 
-Requires Python 3.10+, stdlib only. Credentials go in `feedbin.env` (`FEEDBIN_EMAIL`, `FEEDBIN_PASSWORD`, mode 600).
+Requires Python 3.10+, stdlib only. Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys
+(mode 600). Environment variables win.
 
 ## Outside the repo
 
 - The digest page is a claude.ai artifact (link in `RUNBOOK.md`). Its source is not kept here; it holds the
   `digests`, `votes` and `events` collections.
-- The weekday scheduled task ("Tech news digest", 9:45 AM PT) follows `RUNBOOK.md`.
+- The weekday scheduled task ("Tech news digest", 9:45 AM PT) follows `RUNBOOK.md`. How to recreate it, and how
+  to copy the page db locally or seed a new page: [`docs/setup.md`](docs/setup.md).

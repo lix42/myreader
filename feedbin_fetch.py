@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only Feedbin v2 fetcher. GET requests only.
-Credentials come from feedbin.env next to this script (never printed).
+Credentials: FEEDBIN_EMAIL / FEEDBIN_PASSWORD env vars, else feedbin.env next to this script (never printed).
 Usage: feedbin_fetch.py meta | entries [days] | ids FILE
 """
 import base64, json, os, re, sys, time, urllib.request, urllib.error
@@ -11,11 +11,19 @@ CACHE = os.path.join(HERE, "cache")
 API = "https://api.feedbin.com/v2"
 
 def creds():
-    env = {}
-    for line in open(os.path.join(HERE, "feedbin.env")):
-        if "=" in line and not line.lstrip().startswith("#"):
-            k, v = line.rstrip("\n").split("=", 1)
-            env[k.strip()] = v.strip().strip('"').strip("'")
+    """FEEDBIN_EMAIL / FEEDBIN_PASSWORD from the environment first (cloud runs, CI), else feedbin.env next to
+    this script (local runs). Values are never printed."""
+    env = {k: os.environ[k] for k in ("FEEDBIN_EMAIL", "FEEDBIN_PASSWORD") if os.environ.get(k)}
+    path = os.path.join(HERE, "feedbin.env")
+    if len(env) < 2 and os.path.exists(path):
+        for line in open(path):
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.rstrip("\n").split("=", 1)
+                env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    missing = [k for k in ("FEEDBIN_EMAIL", "FEEDBIN_PASSWORD") if not env.get(k)]
+    if missing:
+        raise SystemExit("Feedbin credentials missing: set " + " and ".join(missing)
+                         + " in the environment or in feedbin.env")
     tok = base64.b64encode(f"{env['FEEDBIN_EMAIL']}:{env['FEEDBIN_PASSWORD']}".encode()).decode()
     return {"Authorization": "Basic " + tok, "User-Agent": "li-news-routine/0.1"}
 

@@ -9,7 +9,8 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 
 ## Hard rules
 - **Feedbin: GET only.** Never mark entries read, star, unsubscribe or change anything in the account.
-- **Never print, copy or move `feedbin.env`**, and never put credentials in code, output, commits or the artifact.
+- **Never print, copy or move `feedbin.env`** or the `FEEDBIN_*` environment variables, and never put credentials
+  in code, output, commits or the artifact.
 - **Newsletter links**: never follow unsubscribe, preference, share or account links. Keep the `skip_*` filters in
   `signals.json` ahead of any resolution, and decode trackers locally where possible.
 - **No git remote, no push.** The repo is local only. Commit locally with clear messages and end commit messages

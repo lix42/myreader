@@ -44,3 +44,6 @@ Rules: GET-only against Feedbin; never print `feedbin.env`; never delete files; 
    report the new counts. Don't republish the digest.
 10. **Report**: one short message with the page link, the top 3 titles, and any step that failed or looked off
     (e.g. 0 items fetched, resolver failures, Feedbin 401).
+
+## On request (not part of the daily run)
+- **Local db copy** / **seeding a new page**: follow `docs/setup.md` section 4 (`db-import`, `db-seed`).

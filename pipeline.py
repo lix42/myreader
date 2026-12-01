@@ -9,6 +9,8 @@ Steps (each resumable, each fits one short shell call):
   finalize     merge Claude's llm.json, final score -> stories.jsonl, digest.json, state
   sync-votes   votes + opens/seen (from artifact db) -> data/feedback.jsonl events
   interests    feedback x story tags -> data/interests_learned.json (0007)
+  db-import    SRC [ARTIFACT_URL]  full pull of the artifact db (dir or bundle) -> data/db/snapshot.json (0008)
+  db-seed      [SNAPSHOT]  local snapshot -> data/db/seed/batch-NNN.json for seeding a new artifact (0008)
 Network: GET/HEAD only. Never follows links whose text/URL looks like unsubscribe/preferences/share.
 """
 import base64, hashlib, html, json, math, os, re, sys, time, urllib.parse, urllib.request, urllib.error
@@ -459,8 +461,60 @@ def cmd_sync_votes(path):
     if vts: st["last_vote_sync"] = max(vts); jsave(P("state.json"), st)
     print(f"sync: {sum(e['kind']=='vote' for e in ev)} votes, {sum(e['kind']=='open' for e in ev)} opens, {sum(e['kind']=='seen' for e in ev)} seen")
 
+# ---------- local copy of the artifact db (0008) ----------
+DB_COLLECTIONS = ("digests", "votes", "events")
+DB_SNAPSHOT = P("db", "snapshot.json")
+
+def _db_docs_from(src):
+    """src: a bundle file {collections:{name:[{id,data}]}} or a directory laid out as <dir>/<collection>/<doc_id>.json
+    (what ArtifactData list/query writes with out_dir). Returns {collection: [{id, data}]}."""
+    if os.path.isfile(src):
+        raw = json.load(open(src)); cols = raw.get("collections", raw)
+        return {c: [{"id": d["id"], "data": d.get("data", d)} for d in docs] for c, docs in cols.items()}
+    out = {}
+    for c in sorted(os.listdir(src)):
+        cd = os.path.join(src, c)
+        if not os.path.isdir(cd): continue
+        out[c] = [{"id": f[:-5], "data": json.load(open(os.path.join(cd, f)))}
+                  for f in sorted(os.listdir(cd)) if f.endswith(".json")]
+    return out
+
+def cmd_db_import(src, artifact=""):
+    """Replace the local snapshot with a full pull of the online db. The previous snapshot is kept as snapshot.prev.json."""
+    cols = _db_docs_from(src)
+    unknown = sorted(set(cols) - set(DB_COLLECTIONS))
+    if unknown: print("note: extra collections kept as-is:", ", ".join(unknown))
+    for c in DB_COLLECTIONS: cols.setdefault(c, [])
+    os.makedirs(P("db"), exist_ok=True)
+    if os.path.exists(DB_SNAPSHOT): os.replace(DB_SNAPSHOT, P("db", "snapshot.prev.json"))
+    snap = {"taken_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "artifact": artifact,
+            "collections": {c: sorted(d, key=lambda x: x["id"]) for c, d in cols.items()}}
+    jsave(DB_SNAPSHOT, snap)
+    print("db-import:", ", ".join(f"{c} {len(d)}" for c, d in snap["collections"].items()), "->", os.path.relpath(DB_SNAPSHOT, ROOT))
+
+def cmd_db_seed(src=""):
+    """Write the local snapshot out as ArtifactData batch files (<=50 set-writes each) under data/db/seed/.
+    Each write points at one document file (doc_path, relative to the repo root) instead of inlining it."""
+    snap = jload(src or DB_SNAPSHOT, None)
+    if not snap: raise SystemExit("no local snapshot: run db-import first (see docs/setup.md)")
+    seed = P("db", "seed"); writes = []
+    for c, docs in snap["collections"].items():
+        os.makedirs(os.path.join(seed, "docs", c), exist_ok=True)
+        for d in docs:
+            fp = os.path.join(seed, "docs", c, d["id"] + ".json"); jsave(fp, d["data"])
+            writes.append({"op": "set", "collection": c, "doc_id": d["id"], "doc_path": os.path.relpath(fp, ROOT)})
+    n = 0
+    for n, i in enumerate(range(0, len(writes), 50), 1):
+        jsave(os.path.join(seed, f"batch-{n:03d}.json"), writes[i:i + 50])
+    print(f"db-seed: {len(writes)} docs in {n} batch file(s) from snapshot taken {snap.get('taken_at')} -> data/db/seed/")
+
 if __name__ == "__main__":
     c = sys.argv[1] if len(sys.argv) > 1 else ""
-    {"fetch": cmd_fetch, "extract": cmd_extract, "signals": cmd_signals, "candidates": cmd_candidates, "finalize": cmd_finalize, "interests": cmd_interests}.get(c, lambda: None)() \
-        if c != "sync-votes" else cmd_sync_votes(sys.argv[2])
-    if c not in ("fetch", "extract", "signals", "candidates", "finalize", "sync-votes", "interests"): print(__doc__)
+    a = sys.argv[2:]
+    steps = {"fetch": cmd_fetch, "extract": cmd_extract, "signals": cmd_signals, "candidates": cmd_candidates,
+             "finalize": cmd_finalize, "interests": cmd_interests}
+    if c in steps: steps[c]()
+    elif c == "sync-votes": cmd_sync_votes(a[0])
+    elif c == "db-import": cmd_db_import(a[0], a[1] if len(a) > 1 else "")
+    elif c == "db-seed": cmd_db_seed(a[0] if a else "")
+    else: print(__doc__)
