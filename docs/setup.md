@@ -75,16 +75,20 @@ Everything below exists already for Li's account. This section is how to recreat
   (placeholders the proxy overwrites), `TZ=America/Los_Angeles`.
 - No setup script: the pipeline is stdlib Python 3.10+.
 
-**Scheduled task** "Tech news digest (cloud)": fresh session per run in `TechDaily`, cron
+**Scheduled task** "Tech news digest (cloud)" (created 2026-12-01, id `trig_01SSxPSdGxmGtXHheSnTcTg2`, no
+connectors needed): fresh session per run in `TechDaily`, cron
 `CRON_TZ=America/Los_Angeles 45 9 * * 1-5`, push notification on finish. Prompt:
 
 ```
 Build today's tech news digest for Li.
 
-You are in a fresh cloud session with the lix42/myreader repo checked out. Read CLAUDE.md, then open RUNBOOK.md
-and follow it step by step, starting at step 0 (state-pull, notes-pull). Run shell steps in the repo checkout.
-The digest page is https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7. Read and write its database with the
-artifact db tools, exactly as the runbook says.
+You are in a fresh cloud session (environment TechDaily) with the lix42/myreader repo checked out. If cloud.json is
+missing from the checkout, the cloud code isn't merged into main yet: run
+`git fetch origin claude/quirky-edison-seqxyf && git checkout claude/quirky-edison-seqxyf` first.
+
+Read CLAUDE.md, then open RUNBOOK.md and follow it step by step, starting at step 0 (state-pull, notes-pull). Run
+shell steps in the repo checkout. The digest page is https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7. Read and
+write its database (digests, votes, events) with the ArtifactData tool, exactly as the runbook says.
 
 Hard rules:
 - Only send GET requests to Feedbin.
@@ -93,8 +97,8 @@ Hard rules:
 - Never delete files. Don't push to main.
 - Don't change code or config unless a step is broken. If you do, push it to a new claude/ branch and say so.
 
-If state-pull fails, Feedbin or Cloudflare returns 401, or state-push fails, stop and report it. Do not
-publish a partial digest.
+If state-pull fails, Feedbin or Cloudflare returns 401, or state-push fails, stop and report it. Do not publish a
+partial digest.
 
 Finish with one short message: the page link, the top 3 story titles, and anything that failed or looked off.
 ```
