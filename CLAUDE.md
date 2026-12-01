@@ -9,7 +9,7 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 
 ## Hard rules
 - **Feedbin: GET only.** Never mark entries read, star, unsubscribe or change anything in the account.
-- **Never print, copy or move `feedbin.env`** or the `FEEDBIN_*` environment variables, and never put credentials
+- **Never print, copy or move `feedbin.env` or `cloudflare.env`**, the `FEEDBIN_*` or `CLOUDFLARE_API_TOKEN` environment variables, and never put credentials
   in code, output, commits or the artifact.
 - **Newsletter links**: never follow unsubscribe, preference, share or account links. Keep the `skip_*` filters in
   `signals.json` ahead of any resolution, and decode trackers locally where possible.
@@ -17,6 +17,12 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
   feedback history.
 - **Don't delete files** without asking Li first.
 - **The digest page source is not kept in this repo** (Li's choice). Edit the artifact directly.
+- **Cloudflare: only the ids in `cloud.json`.** The token reaches every D1 database and R2 bucket in the account
+  (other projects' production data included). Never query, write or delete anything else. Never delete R2 objects
+  or D1 rows by hand; `state-push` and `notes-push` are the only writers.
+- **Run state lives in D1, the demo-ideas backlog in R2** (0009). Cloud runs start with `state-pull` / `notes-pull`
+  and must `state-push` / `notes-push` before they end, or the run's state is lost. The repo's `demo-ideas.md` is a
+  stale copy.
 
 ## Working conventions
 - **Decisions**: a non-trivial change to scope, scoring, data or architecture gets a new record in
@@ -42,4 +48,4 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 
 ## Where things are headed
 A self-hosted service (own RSS fetcher, newsletter receiver, social tracking, source expansion from post → author →
-channels) will eventually replace the Feedbin and Mac-awake dependency (0004, 0005).
+channels) will eventually replace the Feedbin dependency (0005). It can reuse the D1 database (0009).
