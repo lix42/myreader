@@ -26,13 +26,14 @@ If neither is set, the fetch stops with "Feedbin credentials missing". Never pri
 
 ## 3. The digest page
 
-The page source is not in this repo; it lives as a claude.ai artifact. Two options for a new account:
+The page source is `page/digest.html` (0010); the live page is a claude.ai artifact with a `db` capability. Two
+options for a new account:
 
-- **Keep the existing page** (recommended when the old account stays): share it with the new account with edit
-  access. The new account's runs then read and write the same `digests`, `votes` and `events` collections.
-- **New page**: copy the page HTML into a new artifact in the new account (ask Claude to read the old artifact
-  and publish a copy, declaring the same `db` capability), then seed its database from the local snapshot
-  (section 4). Update the link and slug in `RUNBOOK.md`.
+- **Keep the existing page**: share it with the new account with edit access. The new account's runs then read and
+  write the same `digests`, `votes` and `events` collections.
+- **New page**: publish `page/digest.html` as a new artifact in the new account with
+  `capabilities: {"db": {"rules": [{"path": "", "read": "view", "write": "owner"}]}}`, then seed its database from the
+  local snapshot (section 4). Update the link in `RUNBOOK.md`, `page/README.md` and the scheduled task's prompt.
 
 ## 4. Local copy of the online database
 
@@ -56,51 +57,75 @@ Claude does:
    `doc_path` into `file_path` (stage the doc files first when the repo is on the Mac).
 3. Only seed an empty database: `set` without `if_version` is refused for documents that already exist.
 
-## 5. The scheduled task
+## 5. Cloud setup (current, 0009)
 
-Create it in the Claude app (Scheduled tasks), or ask Claude to create it. Settings used today:
+Everything below exists already for Li's account. This section is how to recreate it.
 
-- **Name**: Tech news digest
-- **Schedule**: weekdays, 9:45 AM America/Los_Angeles
-- **Computer**: the Mac that has the repo, with the `reader` folder connected to the task (otherwise each run
-  has to ask for folder access). The Mac must be awake with the Claude desktop app running.
-- **Approvals**: runs that need approval stop and wait, so either allow automatic approval for the task or expect
-  prompts (folder access, file deletion by git).
-- **Prompt** (replace the path and page link):
+**Cloudflare** (account id in `cloud.json`):
+- D1 database `myreader`, schema from `migrations/` (`python3 pipeline.py d1-migrate`).
+- R2 bucket `myreader-notes`, object `demo-ideas.md`. Old versions are kept under `history/demo-ideas/`.
+- An API token (custom token, this account only) with **Account → D1 → Edit** and
+  **Account → Workers R2 Storage → Edit**. New ids go in `cloud.json`.
+
+**claude.ai cloud environment** `TechDaily` (personal):
+- Repository `lix42/myreader` attached. Network: unrestricted, because `extract` resolves links on any publisher host.
+- Network secrets (entered in the secure form, never in chat or files): `api.feedbin.com` with Basic auth (Feedbin
+  email and password) and `api.cloudflare.com` with a Bearer token. The proxy injects them, so no secret is inside
+  the container.
+- Environment variables (not secrets): `FEEDBIN_EMAIL=proxy-injected`, `FEEDBIN_PASSWORD=proxy-injected`
+  (placeholders the proxy overwrites), `TZ=America/Los_Angeles`.
+- No setup script: the pipeline is stdlib Python 3.10+.
+
+**Scheduled task** "Tech news digest (cloud)" (created 2026-12-01, id `trig_012WAiUavScHKWD8qDxgKQ5D`, no
+connectors needed): fresh session per run in `TechDaily`, cron
+`CRON_TZ=America/Los_Angeles 40 8 * * 1-5` (Li asked for 9 AM; it starts 8:40 so the digest is ready by 9, off the
+busy top of the hour), push notification and email on finish (the email carries the run's
+closing summary: page link, top 3 titles, problems). The email setting can only be set when the task is created.
+The email goes to the claude.ai account's address; a Gmail filter there forwards it to lix@xuli.dev (Li, 2026-12-01).
+Prompt:
 
 ```
 Build today's tech news digest for Li.
 
-The project lives in the connected `reader` folder on Li's Mac (/Users/lix/src/reader, a local git repo named
-myreader). Open `RUNBOOK.md` there and follow it step by step. Run every shell step on the Mac with the device
-shell, inside that folder. The digest page is the artifact with slug <slug> (<artifact-url>). Read and write its
-database (the `votes` and `digests` collections) with the artifact db tools, exactly as the runbook says.
+You are in a fresh cloud session (environment TechDaily) with the lix42/myreader repo checked out. If cloud.json is
+missing from the checkout, the cloud code isn't merged into main yet: run
+`git fetch origin claude/quirky-edison-seqxyf && git checkout claude/quirky-edison-seqxyf` first.
+
+Read CLAUDE.md, then open RUNBOOK.md and follow it step by step, starting at step 0 (state-pull, notes-pull). Run
+shell steps in the repo checkout. The digest page is https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7. Read and
+write its database (digests, votes, events) with the ArtifactData tool, exactly as the runbook says.
 
 Hard rules:
 - Only send GET requests to Feedbin.
-- Never print or copy `feedbin.env`.
-- Never delete files.
-- Never add a git remote or push.
-- Don't change code or config unless a step is broken. If you do change something, commit it locally with a
-  clear message and mention it.
+- Never print credentials or environment variable values.
+- Touch only the Cloudflare D1 database and R2 bucket named in cloud.json. Never delete rows or objects.
+- Never delete files. Don't push to main.
+- Don't change code or config unless a step is broken. If you do, push it to a new claude/ branch and say so.
 
-If the Mac can't be reached, or Feedbin returns 401, stop and report that. Do not publish a partial digest.
+If state-pull fails, Feedbin or Cloudflare returns 401, or state-push fails, stop and report it. Do not publish a
+partial digest.
 
 Finish with one short message: the page link, the top 3 story titles, and anything that failed or looked off.
 ```
 
-Once a remote exists, drop or relax the "never add a git remote or push" rule to match.
+**First run check**: fire the task once by hand and confirm a `digests/<today>` document appears on the page and
+`state-push` reported changed rows.
 
-**First run check**: fire the task once by hand and confirm a `digests/<today>` document appears on the page.
+## 6. Cutover from the Mac (one time)
 
-## 6. Running in the cloud instead of the Mac
+Only one runtime may be active. Done on 2026-12-01 from a zip of the Mac's `data/`: unpack it into `data/` of a
+fresh checkout (state files only), `python3 pipeline.py state-push`, then verify with `state-pull` into a clean copy.
 
-Possible once the repo has a remote. Differences from the Mac setup:
+Without a `data/` export:
 
-- **Code**: the run clones the repo at the start of each session (sessions start empty).
-- **Credentials**: `FEEDBIN_EMAIL` / `FEEDBIN_PASSWORD` as environment secrets (section 2).
-- **Network**: the cloud environment's allowlist must include `api.feedbin.com`, `hn.algolia.com`,
-  `news.ycombinator.com`, `lobste.rs`, and the publisher/tracker hosts that `extract` resolves (HEAD/GET).
-- **Shell steps**: run with the cloud shell instead of the device shell; the db tools are the same.
-- **State (open)**: `data/` (entry window, URL cache, stories log, feedback, learned interests) does not survive
-  between cloud sessions. Not decided yet where it should live; see 0008.
+1. Turn off the Mac "Tech news digest" scheduled task in the Claude desktop app.
+2. Pull the page db into a scratch dir: `ArtifactData list` of `digests`, `votes` and `events` (`limit: 1000`,
+   `out_dir` = the dir).
+3. `python3 pipeline.py state-rebuild <dir>`: rebuilds `stories.jsonl`, `story_state.json` and `state.json` from the
+   published digests, then `sync-votes` and `interests` with the same votes/events. Refuses to overwrite existing
+   local state.
+4. `python3 pipeline.py state-push` seeds D1.
+5. Create or enable the cloud scheduled task (§5) and fire it once.
+
+What does not come back without the Mac: first-seen dates of stories that were never published (so early runs may
+label more stories as new) and the link cache (rebuilt by `extract`).

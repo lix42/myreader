@@ -1,0 +1,8 @@
+{
+  "account_id": "70e742defbfbc3bbf6228e06626c7766",
+  "d1_database": "myreader",
+  "d1_database_id": "ab0264d7-ac2e-4d59-8b3d-64fbcd7ba253",
+  "r2_bucket": "myreader-notes",
+  "notes": {"demo-ideas": "demo-ideas.md"},
+  "kv_local_only": ["cursor", "fetch_complete"]
+}

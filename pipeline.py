@@ -11,9 +11,15 @@ Steps (each resumable, each fits one short shell call):
   interests    feedback x story tags -> data/interests_learned.json (0007)
   db-import    SRC [ARTIFACT_URL]  full pull of the artifact db (dir or bundle) -> data/db/snapshot.json (0008)
   db-seed      [SNAPSHOT]  local snapshot -> data/db/seed/batch-NNN.json for seeding a new artifact (0008)
+  d1-migrate   apply migrations/*.sql to the D1 database (0009)
+  state-pull   [--force]  D1 -> data/ state files (start of a cloud run)
+  state-push   data/ state files -> D1, changed rows only (after finalize)
+  state-rebuild SRC  one-time: rebuild state from the digest page db pull (digests/votes/events) (0009)
+  notes-pull   [NAME]  R2 note (default demo-ideas) -> data/notes/<file>
+  notes-push   [NAME] [SRC]  data/notes/<file> -> R2, previous version kept under history/
 Network: GET/HEAD only. Never follows links whose text/URL looks like unsubscribe/preferences/share.
 """
-import base64, hashlib, html, json, math, os, re, sys, time, urllib.parse, urllib.request, urllib.error
+import base64, hashlib, html, json, math, os, re, shutil, sys, time, urllib.parse, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -508,6 +514,149 @@ def cmd_db_seed(src=""):
         jsave(os.path.join(seed, f"batch-{n:03d}.json"), writes[i:i + 50])
     print(f"db-seed: {len(writes)} docs in {n} batch file(s) from snapshot taken {snap.get('taken_at')} -> data/db/seed/")
 
+# ---------- cloud state (0009): data/ <-> Cloudflare D1, notes <-> R2 ----------
+# Each table mirrors one local file. Runs pull at the start and push after finalize; push sends only rows that
+# changed since the last pull/push (data/cloud_base.json), so it is cheap to repeat and safe to re-run.
+STATE_TABLES = {
+    "kv":                {"cols": ["key", "value"], "pk": ["key"], "order": "key"},
+    "story_state":       {"cols": ["story_id", "first_seen", "reported"], "pk": ["story_id"], "order": "story_id"},
+    "stories":           {"cols": ["run", "story_id", "seq", "url", "title", "area", "score", "muted", "sources", "record"],
+                          "pk": ["run", "story_id"], "order": "seq"},
+    "feedback":          {"cols": ["seq", "ts", "kind", "story_id", "vote", "digest_date", "record"], "pk": ["seq"], "order": "seq"},
+    "interests_learned": {"cols": ["tag", "value", "n"], "pk": ["tag"], "order": "tag"},
+    "url_cache":         {"cols": ["url", "target"], "pk": ["url"], "order": "url"},
+}
+STATE_FILES = ["state.json", "story_state.json", "stories.jsonl", "feedback.jsonl", "interests_learned.json", "url_cache.json"]
+CLOUD_BASE = P("cloud_base.json")
+
+def _cs():
+    sys.path.insert(0, ROOT)
+    import cloudstore; return cloudstore
+
+def _local_rows(table, cs):
+    """Local file -> {pk-string: row list}, in the column order of STATE_TABLES."""
+    if table == "kv":
+        skip = set(cs.CFG.get("kv_local_only", []))
+        rows = [[k, json.dumps(v, ensure_ascii=False)] for k, v in sorted(jload(P("state.json"), {}).items()) if k not in skip]
+    elif table == "story_state":
+        rows = [[i, v.get("first_seen") or "", json.dumps(v.get("reported", []))] for i, v in sorted(jload(P("story_state.json"), {}).items())]
+    elif table == "stories":
+        rows = [[r["run"], r["story_id"], n, r.get("url"), r.get("title"), (r.get("features") or {}).get("area"), r.get("score"),
+                 int(bool(r.get("muted"))), json.dumps(r.get("publishers", [])), json.dumps(r, ensure_ascii=False)]
+                for n, r in enumerate(jl_read(P("stories.jsonl")))]
+    elif table == "feedback":
+        rows = [[n, e.get("ts") or "", e.get("kind", "vote"), e["story_id"], e.get("vote"), e.get("digest_date"), json.dumps(e, ensure_ascii=False)]
+                for n, e in enumerate(jl_read(P("feedback.jsonl")))]
+    elif table == "interests_learned":
+        rows = [[t, v["value"], v["n"]] for t, v in sorted(jload(P("interests_learned.json"), {}).items())]
+    elif table == "url_cache":
+        rows = [[u, t] for u, t in sorted(jload(P("url_cache.json"), {}).items())]
+    pk = [STATE_TABLES[table]["cols"].index(k) for k in STATE_TABLES[table]["pk"]]
+    return {"|".join(str(r[i]) for i in pk): r for r in rows}
+
+def _write_local(table, rows, cs):
+    """D1 rows (dicts) -> local file. kv keeps local-only keys (the Feedbin cursor) from the existing state.json."""
+    if table == "kv":
+        keep = set(cs.CFG.get("kv_local_only", []))
+        st = {k: v for k, v in jload(P("state.json"), {}).items() if k in keep}
+        st.update({r["key"]: json.loads(r["value"]) for r in rows}); jsave(P("state.json"), st)
+    elif table == "story_state":
+        jsave(P("story_state.json"), {r["story_id"]: {"first_seen": r["first_seen"], "reported": json.loads(r["reported"])} for r in rows})
+    elif table in ("stories", "feedback"):
+        fn = P(table + ".jsonl"); tmp = fn + ".tmp"
+        with open(tmp, "w") as f:
+            for r in rows: f.write(r["record"] + "\n")
+        os.replace(tmp, fn)
+    elif table == "interests_learned":
+        jsave(P("interests_learned.json"), {r["tag"]: {"value": r["value"], "n": r["n"]} for r in rows})
+    elif table == "url_cache":
+        jsave(P("url_cache.json"), {r["url"]: r["target"] for r in rows})
+
+def cmd_d1_migrate():
+    cs = _cs(); applied = cs.migrate()
+    print("d1-migrate:", ", ".join(applied) if applied else "up to date")
+
+def cmd_state_pull(force=False):
+    """D1 -> data/ state files. Refuses to replace non-empty local state with an empty database (seed with state-push)."""
+    cs = _cs()
+    remote = {t: cs.select_all(t, d["cols"], d["order"]) for t, d in STATE_TABLES.items()}
+    local_has = any(os.path.exists(P(f)) and os.path.getsize(P(f)) > 2 for f in STATE_FILES)
+    if not any(remote.values()) and not force:
+        raise SystemExit("state-pull: D1 is empty. Seed it from the Mac with `state-push` first (docs/setup.md §6), "
+                         "or pass --force to start from nothing.")
+    if local_has:  # one-deep backup of what this pull replaces
+        bdir = P("state_backup"); os.makedirs(bdir, exist_ok=True)
+        for f in STATE_FILES:
+            if os.path.exists(P(f)): shutil.copy2(P(f), os.path.join(bdir, f))
+    for t, rows in remote.items(): _write_local(t, rows, cs)
+    jsave(CLOUD_BASE, {t: _local_rows(t, cs) for t in STATE_TABLES})
+    print("state-pull:", ", ".join(f"{t} {len(r)}" for t, r in remote.items()))
+
+def cmd_state_push():
+    """data/ state files -> D1: upsert changed rows, delete rows removed locally. Without a base (first seed) it
+    upserts everything and deletes nothing."""
+    cs = _cs(); base = jload(CLOUD_BASE, {}); out = []
+    for t, d in STATE_TABLES.items():
+        local = _local_rows(t, cs); prev = base.get(t)
+        changed = [r for k, r in local.items() if (prev or {}).get(k) != r]
+        gone = [k for k in (prev or {}) if k not in local]
+        pki = [d["cols"].index(k) for k in d["pk"]]
+        if gone: cs.delete_rows(t, d["pk"], [[prev[k][i] for i in pki] for k in gone])
+        cs.insert_rows(t, d["cols"], changed, d["pk"])
+        base[t] = local; jsave(CLOUD_BASE, base)  # per table, so an interrupted push resumes cleanly
+        out.append(f"{t} +{len(changed)}/-{len(gone)}")
+    print("state-push:", ", ".join(out))
+
+def cmd_state_rebuild(src):
+    """One-time rebuild of run state from the digest page db (no Mac, 0009). SRC: a dir or bundle of digests/votes/events
+    as for db-import. Published cards become stories.jsonl rows; their digest dates become story_state; then the votes
+    and opens are synced and interests recomputed. Not recoverable: first-seen of never-published stories, url cache."""
+    if any(os.path.exists(P(f)) and os.path.getsize(P(f)) > 2 for f in STATE_FILES):
+        raise SystemExit("state-rebuild: local state already exists; run it in a fresh checkout")
+    cols = _db_docs_from(src); digests = sorted(cols.get("digests", []), key=lambda d: d["id"])
+    if not digests: raise SystemExit("state-rebuild: no digests in " + src)
+    rows, ss = [], {}
+    for d in digests:
+        g = d["data"]; date = g.get("date") or d["id"]
+        for sec in g.get("sections", []):
+            for c in sec.get("stories", []):
+                st = ss.setdefault(c["id"], {"first_seen": date, "reported": []})
+                if date not in st["reported"]: st["reported"].append(date)
+                hn = c.get("hn") or {}
+                hn_id = (re.search(r"id=(\d+)", hn.get("url") or "") or [None, None])[1]
+                rows.append({"run": date, "story_id": c["id"], "merged": [c["id"]], "url": c.get("url"), "title": c.get("title"),
+                             "summary": c.get("summary", ""), "entity_key": None, "score": c.get("score"),
+                             "features": {"area": c.get("area"), "impact_type": c.get("impact_type"), "tags": c.get("tags", []),
+                                          "interest": c.get("interest", 0), "interest_tag": c.get("interest_tag"),
+                                          "hn_points": hn.get("points", 0), "rebuilt_from": "digest"},
+                             "publishers": c.get("sources", []), "first_seen": st["first_seen"], "hn_id": hn_id, "muted": False})
+    with open(P("stories.jsonl"), "w") as fh:
+        for r in rows: fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    jsave(P("story_state.json"), ss)
+    dates = [d["data"].get("date") or d["id"] for d in digests]
+    jsave(P("state.json"), {"last_digest_date": dates[-1], "prev_digest_date": dates[-2] if len(dates) > 1 else None})
+    print(f"state-rebuild: {len(digests)} digests ({dates[0]} .. {dates[-1]}), {len(rows)} published stories")
+    bundle = P("rebuild_feedback.json")
+    jsave(bundle, {"votes": cols.get("votes", []), "events": cols.get("events", [])})
+    cmd_sync_votes(bundle); cmd_interests()
+
+def _note(name, cs):
+    key = cs.CFG["notes"].get(name) or sys.exit(f"unknown note {name!r}; known: {', '.join(cs.CFG['notes'])}")
+    return key, P("notes", key)
+
+def cmd_notes_pull(name="demo-ideas"):
+    cs = _cs(); key, path = _note(name, cs); text = cs.r2_get(key)
+    if text is None: sys.exit(f"notes-pull: {key} is not in R2 yet (seed it with notes-push)")
+    os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "w").write(text)
+    print(f"notes-pull: {key} ({len(text)} chars) -> {os.path.relpath(path, ROOT)}")
+
+def cmd_notes_push(name="demo-ideas", src=""):
+    """Upload data/notes/<file> (or SRC). The replaced version is kept under history/<name>/<UTC time>.md first."""
+    cs = _cs(); key, path = _note(name, cs); text = open(src or path).read(); cur = cs.r2_get(key)
+    if cur == text: print(f"notes-push: {key} unchanged"); return
+    if cur is not None: cs.r2_put(f"history/{name}/{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.md", cur)
+    cs.r2_put(key, text); print(f"notes-push: {key} ({len(text)} chars)" + (", previous version kept in history/" if cur else ", first version"))
+
 if __name__ == "__main__":
     c = sys.argv[1] if len(sys.argv) > 1 else ""
     a = sys.argv[2:]
@@ -517,4 +666,10 @@ if __name__ == "__main__":
     elif c == "sync-votes": cmd_sync_votes(a[0])
     elif c == "db-import": cmd_db_import(a[0], a[1] if len(a) > 1 else "")
     elif c == "db-seed": cmd_db_seed(a[0] if a else "")
+    elif c == "d1-migrate": cmd_d1_migrate()
+    elif c == "state-pull": cmd_state_pull("--force" in a)
+    elif c == "state-push": cmd_state_push()
+    elif c == "state-rebuild": cmd_state_rebuild(a[0])
+    elif c == "notes-pull": cmd_notes_pull(*a[:1])
+    elif c == "notes-push": cmd_notes_push(*a[:2])
     else: print(__doc__)

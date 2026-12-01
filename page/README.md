@@ -1,0 +1,35 @@
+# Digest page
+
+`digest.html` is the source of the digest page, published as the claude.ai artifact
+https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7 (decision 0010). The pipeline never renders it; the page reads the
+digest from its own database at view time, so a page change does not need a pipeline run.
+
+## Changing the page
+
+1. Edit `digest.html`. Write the page content only: the publish step wraps it in the doctype/head/body skeleton.
+2. Publish it to the same URL with the Artifact tool: `file_path` = `page/digest.html`, `url` = the link above. In a
+   session that hasn't touched the artifact yet, `read` it first (a publish to an unread artifact is refused). Leave
+   `capabilities` out so the stored `db` rules carry over; omit `icon`.
+3. Commit `digest.html` in the same change, so the repo and the live page match.
+
+If the live page was changed somewhere else (it says so on read), merge that into `digest.html` before publishing.
+
+## Data contract (shared with `pipeline.py`)
+
+The page and the pipeline only meet in the page's database. Keep these shapes, or change both sides together:
+
+| Collection | Doc id | Written by | Shape |
+| --- | --- | --- | --- |
+| `digests` | `YYYY-MM-DD` | the run (RUNBOOK step 8) | `digest.json` from `finalize`: `{date, generated_at, since, sections: [{key, title, stories: [card]}], muted, stats}` |
+| `votes` | story id | the page | `{story_id, digest_date, title, url, vote: 1/-1/0, updatedAt}` |
+| `events` | `YYYY-MM-DD` | the page | `{date, opens: {story_id: ts}, seen: {story_id: ts}}` |
+
+A card is `{id, title, url, summary, area, impact_type, score, sources, tags, interest, interest_tag, hn: {points, url} | null}`.
+Seen means at least 60% of the story was on screen for 1.5 s. Opens are link clicks or `o`.
+
+Access rule: everyone with access reads, only the owner writes (`{"db": {"rules": [{"path": "", "read": "view", "write": "owner"}]}}`).
+
+## Features
+
+Date picker with previous/next, jump to the newest digest when the page regains focus, keyboard shortcuts
+(`j`/`k` move, `h` like, `l` dislike, `o` open), vote toggles, opened stories dimmed, light and dark themes.

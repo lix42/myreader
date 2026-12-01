@@ -1,6 +1,6 @@
 # 0008: Portable setup (env credentials, local db snapshot)
 
-Date: 2026-12-01 · Status: accepted (open question on cloud state)
+Date: 2026-12-01 · Status: accepted (cloud-state question settled by [0009](0009-cloud-runtime-d1-r2.md))
 
 ## Context
 - Li wants to be able to move the routine to another Claude account, and possibly run it in the cloud instead of

@@ -1,9 +1,15 @@
 # Daily digest runbook (followed by the weekday scheduled task)
 
-Digest page: https://claude.ai/artifact/DFRcvPixEYigqwuoZ8zaah (slug `63313fb7-9149-4663-808f-7aa2566ee71e`)
-Run all shell steps on the Mac (device shell) in the `reader` folder. `D` = today's date (YYYY-MM-DD, America/Los_Angeles).
-Rules: GET-only against Feedbin; never print `feedbin.env`; never delete files; don't push git anywhere.
+Digest page: https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7 (created 2026-12-01 in the cloud account; the old Mac-account page is retired)
+Runs in a claude.ai cloud session (environment `TechDaily`, 0009): run every shell step in the repo checkout. The
+environment sets `TZ=America/Los_Angeles` and placeholder `FEEDBIN_*` values; the session proxy injects the real
+Feedbin and Cloudflare credentials. `D` = today's date (YYYY-MM-DD, America/Los_Angeles).
+Rules: GET-only against Feedbin; never print credentials; never delete files; touch only the Cloudflare ids in
+`cloud.json`; don't push git unless a code/config change needs it (step 9). `db_query` / `db_get` / `db_write` below
+mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest page.
 
+0. **Restore state**: `python3 pipeline.py state-pull` then `python3 pipeline.py notes-pull`. If either fails, stop
+   and report it. Do not run on empty state, because it would re-report old stories as new.
 1. **Fetch**: `python3 pipeline.py fetch`
 2. **Sync feedback** (0006, 0007): `db_query` the page's `votes` collection (ordered by `updatedAt`, limit 1000) and the
    `events` collection (documents are per digest date with `opens` and `seen` maps; read all of them, limit 100). Write
@@ -31,19 +37,23 @@ Rules: GET-only against Feedbin; never print `feedbin.env`; never delete files; 
      for every story with impact ≥ 0.4 or HN ≥ 300. Never invent details.
 7. **Finalize**: `python3 pipeline.py finalize` (applies stated + learned interests; muted tags are hidden unless
    impact ≥ 0.85, and listed under `muted`), then print `data/runs/D/digest.json`.
+7a. **Save state**: `python3 pipeline.py state-push` (changed rows only; safe to repeat).
 7b. **Demo ideas**: for published stories that introduce a concrete web API or platform feature (HTML/CSS/JS, browser
-   APIs, or React/Solid/etc. features) that could be shown in a small live demo, append an entry to `demo-ideas.md`
+   APIs, or React/Solid/etc. features) that could be shown in a small live demo, append an entry to
+   `data/notes/demo-ideas.md` (pulled from R2 in step 0; there is no copy in the repo)
    under "Backlog" in the existing format (feature, source link + digest date + story id, why, demo angle,
    `Status: idea`). Facts from the title/snippet only. Skip anything already listed (match by URL). Also add any story
-   Li calls out for the demo project.
+   Li calls out for the demo project. Then `python3 pipeline.py notes-push`.
 8. **Publish**: `db_get` `digests/D` (for ifVersion if it exists), then `db_write` op `set` at `digests/D` with the digest
    JSON as the document. Copy it exactly as printed.
-9. **Commit**: no commit is needed for data (`data/` is gitignored). Only commit if you changed code/config, and say so.
+9. **Commit**: no commit is needed for data (state is in D1, notes in R2, `data/` is gitignored). Only commit if you
+   changed code/config: push it to a new `claude/` branch, never `main`, and say so in the report.
    **Follow-up replies**: if Li replies in the run's session saying they reacted to the digest (votes, opens),
-   re-run step 2 right away (re-read `votes` and `events`, rewrite `feedback.json`, `sync-votes`, `interests`) and
-   report the new counts. Don't republish the digest.
+   re-run step 2 right away (re-read `votes` and `events`, rewrite `feedback.json`, `sync-votes`, `interests`), then
+   `state-push`, and report the new counts. Don't republish the digest.
 10. **Report**: one short message with the page link, the top 3 titles, and any step that failed or looked off
-    (e.g. 0 items fetched, resolver failures, Feedbin 401).
+    (e.g. 0 items fetched, resolver failures, Feedbin or Cloudflare 401, a failed state-push).
 
 ## On request (not part of the daily run)
+- **Schema change**: add `migrations/NNNN_*.sql`, run `python3 pipeline.py d1-migrate`, and update `STATE_TABLES` in `pipeline.py`.
 - **Local db copy** / **seeding a new page**: follow `docs/setup.md` section 4 (`db-import`, `db-seed`).

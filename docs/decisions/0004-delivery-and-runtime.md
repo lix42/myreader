@@ -1,6 +1,6 @@
 # 0004: Delivery and runtime
 
-Date: 2026-11-25 · Status: accepted
+Date: 2026-11-25 · Status: accepted; runtime and repo bullets superseded by [0009](0009-cloud-runtime-d1-r2.md)
 
 - **Cadence**: weekdays only.
 - **Delivery**: a claude.ai artifact page (one page, updated per run, with history kept inside the page).

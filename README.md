@@ -5,7 +5,8 @@ Li cares about from feedback, and is meant to grow its sources (authors, publica
 newsletters, social) beyond the starting point.
 
 **Status: v0.** Feedbin (RSS + newsletters) plus Hacker News and Lobsters are the inputs. A weekday scheduled Claude
-task runs the pipeline on this Mac and publishes the digest to a claude.ai artifact page with per-story 👍/👎.
+task runs the pipeline in a claude.ai cloud session and publishes the digest to a claude.ai artifact page with
+per-story 👍/👎. Run state lives in Cloudflare D1 and the demo-ideas backlog in R2 (0009), so no local machine is needed.
 
 ## How a run works
 
@@ -28,35 +29,41 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | --- | --- |
 | `pipeline.py` | The pipeline: `fetch`, `extract`, `signals`, `candidates`, `finalize`, `sync-votes`, `interests`, `db-import`, `db-seed` |
 | `feedbin_fetch.py` | Read-only Feedbin v2 client (GET only); also used for one-off exploration pulls |
+| `cloudstore.py` | Cloudflare D1 (run state) and R2 (Markdown notes) client, stdlib only (0009) |
+| `cloud.json` | Cloudflare account, D1 database and R2 bucket ids (not secrets) |
+| `migrations/` | D1 schema, numbered SQL files applied by `pipeline.py d1-migrate` |
 | `analyze.py` | Exploratory stats over `cache/` |
 | `tiers.json` | Source tiers (t1 frontend, t2 eng/AI, t3 keyword-gated, ignore) and the t3 keyword gate |
 | `signals.json` | Publisher groups, primary-source domains, link filters, thresholds |
 | `interests.json` | Stated interests (`-1` mute … `+1` strong), edited by hand |
 | `RUNBOOK.md` | What the scheduled run does, step by step |
 | `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
-| `docs/decisions/` | Decision records (0001–0008) |
+| `page/` | Digest page source and its data contract with the pipeline (0010) |
+| `docs/decisions/` | Decision records (0001–0010) |
 | `docs/findings/` | Dated write-ups from exploration |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
-| `feedbin.env` *(gitignored)* | Feedbin credentials (or env vars, see below) |
+| `feedbin.env`, `cloudflare.env` *(gitignored)* | Local-run credentials (or env vars, see below). Cloud runs use environment network secrets |
 
 ## Running by hand
 
 ```
+python3 pipeline.py state-pull     # restore run state from D1 (and notes-pull for demo-ideas.md)
 python3 pipeline.py fetch
 python3 pipeline.py extract        # repeat while it says "re-run extract"
 python3 pipeline.py signals
 python3 pipeline.py candidates     # → data/runs/<date>/candidates.json
 # write data/runs/<date>/llm.json (classification; see RUNBOOK step 6)
 python3 pipeline.py finalize       # → data/runs/<date>/digest.json
+python3 pipeline.py state-push     # save changed state rows to D1 (and notes-push)
 ```
 
-Requires Python 3.10+, stdlib only. Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys
+Requires Python 3.10+, stdlib only. Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys; `CLOUDFLARE_API_TOKEN` or `cloudflare.env` for D1/R2 (cloud runs get both from environment network secrets)
 (mode 600). Environment variables win.
 
 ## Outside the repo
 
-- The digest page is a claude.ai artifact (link in `RUNBOOK.md`). Its source is not kept here; it holds the
-  `digests`, `votes` and `events` collections.
-- The weekday scheduled task ("Tech news digest", 9:45 AM PT) follows `RUNBOOK.md`. How to recreate it, and how
+- The digest page is a claude.ai artifact (link in `RUNBOOK.md`). Its source is `page/digest.html` (0010); its
+  database holds the `digests`, `votes` and `events` collections.
+- The weekday scheduled task ("Tech news digest (cloud)", 8:40 AM PT, ready by 9) follows `RUNBOOK.md`. How to recreate it, and how
   to copy the page db locally or seed a new page: [`docs/setup.md`](docs/setup.md).
