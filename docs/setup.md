@@ -76,9 +76,11 @@ Everything below exists already for Li's account. This section is how to recreat
   (placeholders the proxy overwrites), `TZ=America/Los_Angeles`.
 - No setup script: the pipeline is stdlib Python 3.10+.
 
-**Scheduled task** "Tech news digest (cloud)" (created 2026-12-01, id `trig_01SSxPSdGxmGtXHheSnTcTg2`, no
+**Scheduled task** "Tech news digest (cloud)" (created 2026-12-01, id `trig_012WAiUavScHKWD8qDxgKQ5D`, no
 connectors needed): fresh session per run in `TechDaily`, cron
-`CRON_TZ=America/Los_Angeles 45 9 * * 1-5`, push notification on finish. Prompt:
+`CRON_TZ=America/Los_Angeles 45 9 * * 1-5`, push notification and email on finish (the email carries the run's
+closing summary: page link, top 3 titles, problems). The email setting can only be set when the task is created.
+Prompt:
 
 ```
 Build today's tech news digest for Li.
