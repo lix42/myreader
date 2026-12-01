@@ -83,7 +83,7 @@ Build today's tech news digest for Li.
 
 You are in a fresh cloud session with the lix42/myreader repo checked out. Read CLAUDE.md, then open RUNBOOK.md
 and follow it step by step, starting at step 0 (state-pull, notes-pull). Run shell steps in the repo checkout.
-The digest page is https://claude.ai/artifact/DFRcvPixEYigqwuoZ8zaah. Read and write its database with the
+The digest page is https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7. Read and write its database with the
 artifact db tools, exactly as the runbook says.
 
 Hard rules:

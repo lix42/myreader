@@ -28,6 +28,9 @@ Date: 2026-12-01 · Status: accepted. Supersedes the runtime and repo bullets of
   inside the container: Basic auth for `api.feedbin.com`, a bearer token (D1 Edit + R2 Edit) for
   `api.cloudflare.com`. The code gets placeholder values (`proxy-injected`). Local runs use
   `CLOUDFLARE_API_TOKEN` or `cloudflare.env` (gitignored) and `feedbin.env` as before.
+- **Digest page**: a new page in the cloud account (https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7), because the
+  old page belongs to the Mac's account and the cloud account cannot open it. Same collections and document shapes;
+  seeded from the Mac's db snapshot (3 digests, 15 votes, 3 event docs). The old page is retired.
 - **Page db**: delivery and capture only (`digests`, `votes`, `events`). Votes and events keep flowing into D1
   through `sync-votes` + `state-push`.
 - **One runtime at a time**: the Mac task is turned off at cutover. Two runtimes would both write

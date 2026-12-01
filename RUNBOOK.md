@@ -1,6 +1,6 @@
 # Daily digest runbook (followed by the weekday scheduled task)
 
-Digest page: https://claude.ai/artifact/DFRcvPixEYigqwuoZ8zaah (slug `63313fb7-9149-4663-808f-7aa2566ee71e`)
+Digest page: https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7 (created 2026-12-01 in the cloud account; the old Mac-account page is retired)
 Runs in a claude.ai cloud session (environment `TechDaily`, 0009): run every shell step in the repo checkout. The
 environment sets `TZ=America/Los_Angeles` and placeholder `FEEDBIN_*` values; the session proxy injects the real
 Feedbin and Cloudflare credentials. `D` = today's date (YYYY-MM-DD, America/Los_Angeles).
