@@ -102,18 +102,18 @@ Finish with one short message: the page link, the top 3 story titles, and anythi
 **First run check**: fire the task once by hand and confirm a `digests/<today>` document appears on the page and
 `state-push` reported changed rows.
 
-## 6. Cutover from the Mac (one time)
+## 6. Cutover from the Mac (one time, no Mac needed)
 
-Only one runtime may be active. On the Mac, in the repo folder:
+Only one runtime may be active.
 
 1. Turn off the Mac "Tech news digest" scheduled task in the Claude desktop app.
-2. Get the new code: `git fetch origin && git checkout <branch with 0009>` (or `main` once merged).
-3. Put a Cloudflare token in `cloudflare.env` (`CLOUDFLARE_API_TOKEN=...`, `chmod 600`, gitignored), or export
-   `CLOUDFLARE_API_TOKEN` for these commands only.
-4. Seed D1 from the Mac's `data/`: `python3 pipeline.py state-push` (it upserts everything the first time and can
-   be re-run).
-5. Seed R2 with the Mac's latest backlog: `python3 pipeline.py notes-push demo-ideas demo-ideas.md`.
-6. Create or enable the cloud scheduled task (§5) and fire it once.
+2. Pull the page db into a scratch dir: `ArtifactData list` of `digests`, `votes` and `events` (`limit: 1000`,
+   `out_dir` = the dir).
+3. `python3 pipeline.py state-rebuild <dir>`: rebuilds `stories.jsonl`, `story_state.json` and `state.json` from the
+   published digests, then `sync-votes` and `interests` with the same votes/events. Refuses to overwrite existing
+   local state.
+4. `python3 pipeline.py state-push` seeds D1.
+5. Create or enable the cloud scheduled task (§5) and fire it once.
 
-To run on the Mac again later, start with `state-pull` / `notes-pull` and end with `state-push` / `notes-push`,
-exactly as in the runbook, and turn the cloud task off first.
+What does not come back without the Mac: first-seen dates of stories that were never published (so early runs may
+label more stories as new) and the link cache (rebuilt by `extract`).

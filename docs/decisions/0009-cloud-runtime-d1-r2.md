@@ -34,9 +34,12 @@ Date: 2026-12-01 · Status: accepted. Supersedes the runtime and repo bullets of
   `digests/<date>` and split the state.
 
 ## Consequences
-- The Mac is no longer needed. The one-time seed of D1 from the Mac's `data/` is in `docs/setup.md` §6.
+- The Mac is no longer needed. The one-time cutover is in `docs/setup.md` §6.
 - The token can reach every D1 database and R2 bucket in the Cloudflare account (Cloudflare API tokens are scoped per
   account for these). The code only addresses the ids in `cloud.json`. A dedicated account would narrow this.
 - D1 tables mirror today's files, not a final model for many sources. New sources get new tables or a
   `source` column through migrations, and the 0005 service (likely a Cloudflare Worker) can use the same D1.
-- `data/` stays out of git. `demo-ideas.md` in the repo becomes a stale copy; R2 is the live one.
+- `data/` stays out of git. `demo-ideas.md` was removed from the repo (Li, 2026-12-01); R2 is the only copy.
+- Li chose not to seed from the Mac. D1 is rebuilt once from the digest page db (`state-rebuild`): published
+  stories, their report dates, votes and opens come back; first-seen dates of stories that were never published,
+  and the link cache, do not. The first runs may label more stories as new.

@@ -21,8 +21,7 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
   (other projects' production data included). Never query, write or delete anything else. Never delete R2 objects
   or D1 rows by hand; `state-push` and `notes-push` are the only writers.
 - **Run state lives in D1, the demo-ideas backlog in R2** (0009). Cloud runs start with `state-pull` / `notes-pull`
-  and must `state-push` / `notes-push` before they end, or the run's state is lost. The repo's `demo-ideas.md` is a
-  stale copy.
+  and must `state-push` / `notes-push` before they end, or the run's state is lost. `demo-ideas.md` lives only in R2.
 
 ## Working conventions
 - **Decisions**: a non-trivial change to scope, scoring, data or architecture gets a new record in

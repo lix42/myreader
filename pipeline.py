@@ -14,6 +14,7 @@ Steps (each resumable, each fits one short shell call):
   d1-migrate   apply migrations/*.sql to the D1 database (0009)
   state-pull   [--force]  D1 -> data/ state files (start of a cloud run)
   state-push   data/ state files -> D1, changed rows only (after finalize)
+  state-rebuild SRC  one-time: rebuild state from the digest page db pull (digests/votes/events) (0009)
   notes-pull   [NAME]  R2 note (default demo-ideas) -> data/notes/<file>
   notes-push   [NAME] [SRC]  data/notes/<file> -> R2, previous version kept under history/
 Network: GET/HEAD only. Never follows links whose text/URL looks like unsubscribe/preferences/share.
@@ -606,6 +607,39 @@ def cmd_state_push():
         out.append(f"{t} +{len(changed)}/-{len(gone)}")
     print("state-push:", ", ".join(out))
 
+def cmd_state_rebuild(src):
+    """One-time rebuild of run state from the digest page db (no Mac, 0009). SRC: a dir or bundle of digests/votes/events
+    as for db-import. Published cards become stories.jsonl rows; their digest dates become story_state; then the votes
+    and opens are synced and interests recomputed. Not recoverable: first-seen of never-published stories, url cache."""
+    if any(os.path.exists(P(f)) and os.path.getsize(P(f)) > 2 for f in STATE_FILES):
+        raise SystemExit("state-rebuild: local state already exists; run it in a fresh checkout")
+    cols = _db_docs_from(src); digests = sorted(cols.get("digests", []), key=lambda d: d["id"])
+    if not digests: raise SystemExit("state-rebuild: no digests in " + src)
+    rows, ss = [], {}
+    for d in digests:
+        g = d["data"]; date = g.get("date") or d["id"]
+        for sec in g.get("sections", []):
+            for c in sec.get("stories", []):
+                st = ss.setdefault(c["id"], {"first_seen": date, "reported": []})
+                if date not in st["reported"]: st["reported"].append(date)
+                hn = c.get("hn") or {}
+                hn_id = (re.search(r"id=(\d+)", hn.get("url") or "") or [None, None])[1]
+                rows.append({"run": date, "story_id": c["id"], "merged": [c["id"]], "url": c.get("url"), "title": c.get("title"),
+                             "summary": c.get("summary", ""), "entity_key": None, "score": c.get("score"),
+                             "features": {"area": c.get("area"), "impact_type": c.get("impact_type"), "tags": c.get("tags", []),
+                                          "interest": c.get("interest", 0), "interest_tag": c.get("interest_tag"),
+                                          "hn_points": hn.get("points", 0), "rebuilt_from": "digest"},
+                             "publishers": c.get("sources", []), "first_seen": st["first_seen"], "hn_id": hn_id, "muted": False})
+    with open(P("stories.jsonl"), "w") as fh:
+        for r in rows: fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    jsave(P("story_state.json"), ss)
+    dates = [d["data"].get("date") or d["id"] for d in digests]
+    jsave(P("state.json"), {"last_digest_date": dates[-1], "prev_digest_date": dates[-2] if len(dates) > 1 else None})
+    print(f"state-rebuild: {len(digests)} digests ({dates[0]} .. {dates[-1]}), {len(rows)} published stories")
+    bundle = P("rebuild_feedback.json")
+    jsave(bundle, {"votes": cols.get("votes", []), "events": cols.get("events", [])})
+    cmd_sync_votes(bundle); cmd_interests()
+
 def _note(name, cs):
     key = cs.CFG["notes"].get(name) or sys.exit(f"unknown note {name!r}; known: {', '.join(cs.CFG['notes'])}")
     return key, P("notes", key)
@@ -635,6 +669,7 @@ if __name__ == "__main__":
     elif c == "d1-migrate": cmd_d1_migrate()
     elif c == "state-pull": cmd_state_pull("--force" in a)
     elif c == "state-push": cmd_state_push()
+    elif c == "state-rebuild": cmd_state_rebuild(a[0])
     elif c == "notes-pull": cmd_notes_pull(*a[:1])
     elif c == "notes-push": cmd_notes_push(*a[:2])
     else: print(__doc__)

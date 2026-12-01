@@ -40,7 +40,7 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 7a. **Save state**: `python3 pipeline.py state-push` (changed rows only; safe to repeat).
 7b. **Demo ideas**: for published stories that introduce a concrete web API or platform feature (HTML/CSS/JS, browser
    APIs, or React/Solid/etc. features) that could be shown in a small live demo, append an entry to
-   `data/notes/demo-ideas.md` (the R2 copy pulled in step 0, not the stale one at the repo root)
+   `data/notes/demo-ideas.md` (pulled from R2 in step 0; there is no copy in the repo)
    under "Backlog" in the existing format (feature, source link + digest date + story id, why, demo angle,
    `Status: idea`). Facts from the title/snippet only. Skip anything already listed (match by URL). Also add any story
    Li calls out for the demo project. Then `python3 pipeline.py notes-push`.
