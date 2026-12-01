@@ -78,7 +78,8 @@ Everything below exists already for Li's account. This section is how to recreat
 
 **Scheduled task** "Tech news digest (cloud)" (created 2026-12-01, id `trig_012WAiUavScHKWD8qDxgKQ5D`, no
 connectors needed): fresh session per run in `TechDaily`, cron
-`CRON_TZ=America/Los_Angeles 45 9 * * 1-5`, push notification and email on finish (the email carries the run's
+`CRON_TZ=America/Los_Angeles 40 8 * * 1-5` (Li asked for 9 AM; it starts 8:40 so the digest is ready by 9, off the
+busy top of the hour), push notification and email on finish (the email carries the run's
 closing summary: page link, top 3 titles, problems). The email setting can only be set when the task is created.
 Prompt:
 

@@ -112,7 +112,7 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
 <main class="wrap" id="app">
   <div class="state">
     <h1>Loading digests</h1>
-    <p>The weekday run publishes a digest here each morning at 9:45 Pacific. Your 👍/👎 and the stories you open feed back into the next day's ranking.</p>
+    <p>The weekday run publishes a digest here each weekday before 9 AM Pacific. Your 👍/👎 and the stories you open feed back into the next day's ranking.</p>
   </div>
 </main>
 
@@ -364,7 +364,7 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
     db.collection("digests").orderBy("date", "desc").limit(60).onSnapshot((snap) => {
       if (!snap.metadata.fromCache) clearTimeout(slow);
       digests = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, data: d.data() }));
-      if (!digests.length) { if (!snap.metadata.fromCache) showState("No digests yet", "The weekday run publishes the first one at 9:45 Pacific. It will show up here without a reload."); return; }
+      if (!digests.length) { if (!snap.metadata.fromCache) showState("No digests yet", "The weekday run publishes the first one before 9 AM Pacific. It will show up here without a reload."); return; }
       fillPicker();
       const want = location.hash.slice(1);
       show(current || (digests.some((d) => d.id === want) ? want : digests[0].id));

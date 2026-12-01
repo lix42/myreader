@@ -65,5 +65,5 @@ Requires Python 3.10+, stdlib only. Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PA
 
 - The digest page is a claude.ai artifact (link in `RUNBOOK.md`). Its source is `page/digest.html` (0010); its
   database holds the `digests`, `votes` and `events` collections.
-- The weekday scheduled task ("Tech news digest", 9:45 AM PT) follows `RUNBOOK.md`. How to recreate it, and how
+- The weekday scheduled task ("Tech news digest (cloud)", 8:40 AM PT, ready by 9) follows `RUNBOOK.md`. How to recreate it, and how
   to copy the page db locally or seed a new page: [`docs/setup.md`](docs/setup.md).
