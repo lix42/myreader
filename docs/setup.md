@@ -81,6 +81,7 @@ connectors needed): fresh session per run in `TechDaily`, cron
 `CRON_TZ=America/Los_Angeles 40 8 * * 1-5` (Li asked for 9 AM; it starts 8:40 so the digest is ready by 9, off the
 busy top of the hour), push notification and email on finish (the email carries the run's
 closing summary: page link, top 3 titles, problems). The email setting can only be set when the task is created.
+The email goes to the claude.ai account's address; a Gmail filter there forwards it to lix@xuli.dev (Li, 2026-12-01).
 Prompt:
 
 ```
