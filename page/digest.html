@@ -1,0 +1,379 @@
+<title>myreader</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a sticky dateline bar; stories as ruled rows, not cards. Votes sit in a right-hand gutter. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #151922; --muted: #5f6879; --rule: #e1e4ea;
+  --accent: #c2410c; --accent-soft: #fdede2; --up: #1f7a4d; --up-soft: #e3f3ea; --down: #b4372f; --down-soft: #fbe7e5;
+  --a-frontend: #2d55d6; --a-ai: #7442c8; --a-security: #b4372f; --a-infra: #0f7c82; --a-other: #5f6879;
+  --vote-rule: #b9c0cc; --on-solid: #ffffff;
+  --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1218; --surface: #161a22; --fg: #e5e8ee; --muted: #949db0; --rule: #262c38;
+  --accent: #ff9b54; --accent-soft: #3a2416; --up: #5fd39a; --up-soft: #15291f; --down: #ff8a80; --down-soft: #33191a;
+  --a-frontend: #8aa4ff; --a-ai: #c09bff; --a-security: #ff8a80; --a-infra: #5fd0d6; --a-other: #949db0;
+  --vote-rule: #4a5262; --on-solid: #0f1218; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1218; --surface: #161a22; --fg: #e5e8ee; --muted: #949db0; --rule: #262c38;
+  --accent: #ff9b54; --accent-soft: #3a2416; --up: #5fd39a; --up-soft: #15291f; --down: #ff8a80; --down-soft: #33191a;
+  --a-frontend: #8aa4ff; --a-ai: #c09bff; --a-security: #ff8a80; --a-infra: #5fd0d6; --a-other: #949db0;
+  --vote-rule: #4a5262; --on-solid: #0f1218; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--rule); }
+.wrap { max-width: 780px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.bar .wrap { display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+.brand { font: 700 15px/1 var(--display); letter-spacing: -0.01em; }
+.brand span { color: var(--accent); }
+.nav { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.iconbtn { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); cursor: pointer; }
+.iconbtn:disabled { opacity: .35; cursor: default; }
+.iconbtn svg { width: 16px; height: 16px; }
+select { font: 500 13px var(--mono); background: var(--surface); color: var(--fg); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 8px; max-width: 46vw; }
+
+main.wrap { padding-block: 28px 64px; display: grid; gap: 36px; }
+.dateline { display: grid; gap: 6px; }
+.dateline h1 { margin: 0; font: 700 clamp(30px, 6vw, 44px)/1.05 var(--display); letter-spacing: -0.025em; text-wrap: balance; }
+.meta { font: 400 12.5px/1.5 var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.note { font-size: 13px; color: var(--muted); }
+
+section h2 { margin: 0 0 4px; font: 600 12px/1.4 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--muted); }
+.stories { list-style: none; margin: 0; padding: 0; }
+.story { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.story:first-child { border-top: 1px solid var(--rule); }
+.story .main { min-width: 0; display: grid; gap: 6px; }
+.kicker { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 11.5px/1.3 var(--mono); color: var(--muted); }
+.area { --c: var(--a-other); color: var(--c); font-weight: 500; text-transform: lowercase; display: inline-flex; align-items: center; gap: 5px; }
+.area::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+.area.frontend { --c: var(--a-frontend); } .area.ai { --c: var(--a-ai); } .area.security { --c: var(--a-security); } .area.infra { --c: var(--a-infra); }
+.story h3 { margin: 0; font: 600 17px/1.35 var(--body); letter-spacing: -0.005em; text-wrap: balance; }
+.story h3 a { text-decoration: none; }
+.story h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.story.opened h3 a { color: var(--muted); }
+.summary { margin: 0; color: var(--fg); opacity: .86; max-width: 65ch; }
+.foot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font: 400 12px/1.4 var(--mono); color: var(--muted); }
+.tag { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; }
+.interest { font-variant-numeric: tabular-nums; }
+.interest.pos { color: var(--up); } .interest.neg { color: var(--down); }
+.foot a { color: var(--muted); }
+.foot a:hover { color: var(--fg); }
+.votes { display: flex; gap: 8px; align-items: flex-start; padding-top: 2px; }
+.vote { width: 44px; height: 44px; border-radius: 10px; border: 1.5px solid var(--vote-rule); background: var(--surface); display: grid; place-items: center; cursor: pointer; color: var(--fg); }
+.vote svg { width: 21px; height: 21px; }
+.vote.up:hover { border-color: var(--up); color: var(--up); background: var(--up-soft); }
+.vote.down:hover { border-color: var(--down); color: var(--down); background: var(--down-soft); }
+.vote.up[aria-pressed="true"] { background: var(--up); border-color: var(--up); color: var(--on-solid); }
+.vote.down[aria-pressed="true"] { background: var(--down); border-color: var(--down); color: var(--on-solid); }
+.vote:disabled { cursor: default; opacity: .5; }
+/* j/k keep the selected story out of the top and bottom fifth of the viewport (below the sticky bar) */
+.story { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 64px + 20vh); scroll-margin-bottom: 20vh; position: relative; }
+.story.sel::before { content: ""; position: absolute; inset: 8px auto 8px -12px; width: 3px; border-radius: 2px; background: var(--accent); }
+.keys { font: 400 11.5px/1.4 var(--mono); color: var(--muted); display: flex; gap: 10px; white-space: nowrap; }
+.keys kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; color: var(--fg); background: var(--bg); }
+@media (max-width: 860px) { .keys { display: none; } }
+.empty { padding: 14px 0; color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); }
+.muted-list { margin: 0; padding: 0 0 0 18px; color: var(--muted); font-size: 13.5px; display: grid; gap: 4px; }
+.state { padding: 40px 0; display: grid; gap: 8px; }
+.state h1 { margin: 0; font: 700 28px/1.1 var(--display); }
+.state p { margin: 0; color: var(--muted); max-width: 60ch; }
+@media (max-width: 520px) {
+  .story { grid-template-columns: minmax(0, 1fr); }
+  .votes { flex-direction: row; }
+  .brand { display: none; }
+  .nav { margin-left: 0; width: 100%; }
+  select { flex: 1; max-width: none; }
+}
+@media (prefers-reduced-motion: no-preference) { .vote, .iconbtn { transition: background-color .15s, border-color .15s, color .15s; } }
+</style>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="brand">my<span>reader</span></div>
+    <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> next/prev</span><span><kbd>h</kbd> like</span><span><kbd>l</kbd> dislike</span><span><kbd>o</kbd> open</span></div>
+    <nav class="nav" aria-label="Digest dates">
+      <button class="iconbtn" id="prev" type="button" aria-label="Previous digest" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3L5 8l5 5"/></svg></button>
+      <select id="datepick" aria-label="Choose a digest"><option>Loading…</option></select>
+      <button class="iconbtn" id="next" type="button" aria-label="Next digest" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3l5 5-5 5"/></svg></button>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="app">
+  <div class="state">
+    <h1>Loading digests</h1>
+    <p>The weekday run publishes a digest here each morning at 9:45 Pacific. Your 👍/👎 and the stories you open feed back into the next day's ranking.</p>
+  </div>
+</main>
+
+<script>
+(() => {
+  const SECTION_TITLES = { new: "New today: frontend", confirmed: "Confirmed this week: frontend", other: "Outside frontend" };
+  const ICON_UP = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6.5 9.2v8H3.8v-8h2.7zM6.5 9.2l3.3-6.4c1.3 0 2.2 1 2 2.3l-.5 2.9h4.3c1.1 0 1.9 1 1.6 2.1l-1.4 5.6c-.2.9-1 1.5-1.9 1.5H6.5"/></svg>';
+  const ICON_DOWN = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M13.5 10.8v-8h2.7v8h-2.7zM13.5 10.8l-3.3 6.4c-1.3 0-2.2-1-2-2.3l.5-2.9H4.4c-1.1 0-1.9-1-1.6-2.1l1.4-5.6c.2-.9 1-1.5 1.9-1.5h7.4"/></svg>';
+
+  const app = document.getElementById("app");
+  const pick = document.getElementById("datepick");
+  const prevBtn = document.getElementById("prev");
+  const nextBtn = document.getElementById("next");
+
+  let db = null, canWrite = true;
+  let digests = [];            // [{id, data}] newest first
+  let current = null;          // date id shown
+  const votes = new Map();     // story_id -> vote doc data
+  let eventsDoc = null;        // {exists, data} for current date
+  let unsubEvents = null;
+  let selectedId = null;       // story picked with j/k
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return el;
+  }
+  const safeUrl = (u) => (typeof u === "string" && u.startsWith("https://")) ? u : null;
+  const nowIso = () => new Date().toISOString();
+  function fmtDate(d, opts) {
+    const [y, m, day] = String(d).split("-").map(Number);
+    if (!y || !m || !day) return String(d);
+    return new Date(Date.UTC(y, m - 1, day, 12)).toLocaleDateString(undefined, Object.assign({ timeZone: "UTC" }, opts));
+  }
+  function showState(title, text) {
+    app.replaceChildren(h("div", { class: "state" }, h("h1", { text: title }), h("p", { text })));
+  }
+
+  // ---- writes: one at a time per document ----
+  const chains = new Map();
+  function serial(path, fn) {
+    const prev = chains.get(path) || Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    chains.set(path, next);
+    return next;
+  }
+  function writeFailed(e) {
+    if (e && (e.code === "invalid_argument" || e.code === "not_granted")) { canWrite = false; render(); }
+    console.warn("write failed", e && e.code);
+  }
+
+  async function setVote(card, value) {
+    if (!db || !canWrite) return;
+    const cur = (votes.get(card.id) || {}).vote || 0;
+    const vote = cur === value ? 0 : value;
+    const doc = { story_id: card.id, digest_date: current, title: String(card.title || ""), url: String(card.url || ""), vote, updatedAt: nowIso() };
+    votes.set(card.id, doc); render();
+    serial("votes/" + card.id, () => db.collection("votes").doc(card.id).set(doc)).catch(writeFailed);
+  }
+
+  // events/<date>: {date, opens:{id:ts}, seen:{id:ts}}; first write creates, later ones merge
+  let eventsCreated = false;
+  function recordEvents(kind, ids) {
+    if (!db || !canWrite || !current || !ids.length) return;
+    const date = current, ts = nowIso();
+    const have = (eventsDoc && eventsDoc.exists && eventsDoc.data[kind]) || {};
+    const fresh = ids.filter((id) => !have[id]);
+    if (!fresh.length) return;
+    const patch = {}; for (const id of fresh) patch[id] = ts;
+    const ref = db.collection("events").doc(date);
+    serial("events/" + date, async () => {
+      if (!eventsCreated && !(eventsDoc && eventsDoc.exists)) {
+        const snap = await ref.get();
+        if (!snap.exists) { await ref.set({ date, opens: kind === "opens" ? patch : {}, seen: kind === "seen" ? patch : {} }); eventsCreated = true; return; }
+      }
+      eventsCreated = true;
+      await ref.update({ [kind]: patch });
+    }).catch(writeFailed);
+  }
+
+  // seen: a story counts as seen once it has been at least 60% on screen for 1.5 s
+  const seenTimers = new Map(); let seenQueue = []; let seenFlush = null;
+  const io = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const id = e.target.dataset.id;
+      if (e.isIntersecting && e.intersectionRatio >= 0.6) {
+        if (!seenTimers.has(id)) seenTimers.set(id, setTimeout(() => { seenTimers.delete(id); queueSeen(id); }, 1500));
+      } else if (seenTimers.has(id)) { clearTimeout(seenTimers.get(id)); seenTimers.delete(id); }
+    }
+  }, { threshold: [0, 0.6, 1] }) : null;
+  function queueSeen(id) {
+    if (!seenQueue.includes(id)) seenQueue.push(id);
+    clearTimeout(seenFlush);
+    seenFlush = setTimeout(() => { const ids = seenQueue; seenQueue = []; recordEvents("seen", ids); }, 2000);
+  }
+
+  // ---- render ----
+  function storyRow(card) {
+    const v = (votes.get(card.id) || {}).vote || 0;
+    const opened = !!(eventsDoc && eventsDoc.exists && (eventsDoc.data.opens || {})[card.id]);
+    const href = safeUrl(card.url);
+    const titleEl = href
+      ? h("a", { href, target: "_blank", rel: "noopener", onclick: () => recordEvents("opens", [card.id]), onauxclick: () => recordEvents("opens", [card.id]) }, card.title || card.url)
+      : (card.title || "");
+    const tags = Array.isArray(card.tags) ? card.tags.slice(0, 5) : [];
+    const interest = Number(card.interest || 0);
+    const hn = card.hn && safeUrl(card.hn.url) ? card.hn : null;
+    const sources = Array.isArray(card.sources) ? card.sources : [];
+    const li = h("li", { class: "story" + (opened ? " opened" : ""), "data-id": card.id },
+      h("div", { class: "main" },
+        h("div", { class: "kicker" },
+          h("span", { class: "area " + String(card.area || "other").replace(/[^a-z]/g, ""), text: card.area || "other" }),
+          card.impact_type ? h("span", { text: String(card.impact_type).replace(/_/g, " ") }) : null,
+          sources.length ? h("span", { text: sources.slice(0, 4).join(" · ") }) : null),
+        h("h3", {}, titleEl),
+        card.summary ? h("p", { class: "summary", text: card.summary }) : null,
+        h("div", { class: "foot" },
+          tags.map((t) => h("span", { class: "tag", text: t })),
+          interest && card.interest_tag ? h("span", { class: "interest " + (interest > 0 ? "pos" : "neg"), title: "Interest applied to the ranking", text: (interest > 0 ? "+" : "") + interest.toFixed(2) + " " + card.interest_tag }) : null,
+          hn ? h("a", { href: hn.url, target: "_blank", rel: "noopener", text: "HN " + (hn.points || 0) }) : null,
+          typeof card.score === "number" ? h("span", { title: "Final score", text: "score " + card.score.toFixed(2) }) : null)),
+      h("div", { class: "votes" },
+        h("button", { class: "vote up", type: "button", "aria-pressed": v === 1 ? "true" : "false", "aria-label": "More like this", disabled: !canWrite, onclick: () => setVote(card, 1) }),
+        h("button", { class: "vote down", type: "button", "aria-pressed": v === -1 ? "true" : "false", "aria-label": "Less like this", disabled: !canWrite, onclick: () => setVote(card, -1) })));
+    li.querySelector(".vote.up").innerHTML = ICON_UP;
+    li.querySelector(".vote.down").innerHTML = ICON_DOWN;
+    return li;
+  }
+
+  function render() {
+    if (!digests.length) return;
+    const entry = digests.find((d) => d.id === current) || digests[0];
+    current = entry.id;
+    const g = entry.data || {};
+    const idx = digests.indexOf(entry);
+    prevBtn.disabled = idx >= digests.length - 1;
+    nextBtn.disabled = idx <= 0;
+    if (pick.value !== current) pick.value = current;
+
+    const sections = Array.isArray(g.sections) ? g.sections : [];
+    const total = sections.reduce((n, s) => n + ((s.stories || []).length), 0);
+    const stats = g.stats || {};
+    const kids = [h("div", { class: "dateline" },
+      h("h1", { text: fmtDate(current, { weekday: "long", month: "long", day: "numeric" }) }),
+      h("div", { class: "meta" },
+        h("span", { text: total + (total === 1 ? " story" : " stories") }),
+        stats.candidates != null ? h("span", { text: stats.candidates + " candidates, " + (stats.stories_scored ?? "?") + " scored" }) : null,
+        g.since ? h("span", { text: "since " + fmtDate(g.since, { month: "short", day: "numeric" }) }) : null,
+        g.generated_at ? h("span", { text: "built " + new Date(g.generated_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }) : null),
+      canWrite ? null : h("div", { class: "note", text: "Read-only for you: votes and opens are not recorded." }))];
+    for (const s of sections) {
+      const stories = Array.isArray(s.stories) ? s.stories : [];
+      kids.push(h("section", { "aria-label": s.title || SECTION_TITLES[s.key] || s.key },
+        h("h2", {}, s.title || SECTION_TITLES[s.key] || s.key, h("span", { class: "count", text: String(stories.length) })),
+        stories.length ? h("ol", { class: "stories" }, stories.map(storyRow)) : h("div", { class: "empty", text: "Nothing cleared the bar today." })));
+    }
+    const muted = Array.isArray(g.muted) ? g.muted : [];
+    if (muted.length) kids.push(h("section", { "aria-label": "Muted" },
+      h("h2", {}, "Muted", h("span", { class: "count", text: String(muted.length) })),
+      h("ul", { class: "muted-list" }, muted.map((m) => h("li", {}, (m.title || "") + (m.tag ? " (" + m.tag + ")" : ""))))));
+    app.replaceChildren(...kids);
+    if (selectedId) { const el = storyEl(selectedId); if (el) el.classList.add("sel"); else selectedId = null; }
+    if (io) { io.disconnect(); for (const el of app.querySelectorAll(".story")) io.observe(el); }
+  }
+
+  function fillPicker() {
+    pick.replaceChildren(...digests.map((d) => h("option", { value: d.id, text: fmtDate(d.id, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) })));
+  }
+  function show(date) {
+    if (!digests.some((d) => d.id === date)) date = digests[0] && digests[0].id;
+    if (!date) return;
+    if (date !== current || !unsubEvents) {
+      current = date; eventsDoc = null; eventsCreated = false; selectedId = null;
+      if (unsubEvents) unsubEvents();
+      unsubEvents = db.collection("events").doc(date).onSnapshot((snap) => {
+        eventsDoc = { exists: snap.exists, data: snap.exists ? snap.data() : {} }; render();
+      }, () => {});
+      try { if (location.hash.slice(1) !== date) history.replaceState(null, "", "#" + date); } catch (e) {}
+    }
+    render();
+    window.scrollTo({ top: 0 });
+  }
+  pick.addEventListener("change", () => { show(pick.value); pick.blur(); });
+  prevBtn.addEventListener("click", () => { const i = digests.findIndex((d) => d.id === current); if (i < digests.length - 1) show(digests[i + 1].id); });
+  nextBtn.addEventListener("click", () => { const i = digests.findIndex((d) => d.id === current); if (i > 0) show(digests[i - 1].id); });
+  window.addEventListener("hashchange", () => { const d = location.hash.slice(1); if (d && d !== current) show(d); });
+
+  // ---- keyboard: j/k move between stories, h like, l dislike, o open ----
+  function storyEl(id) { return app.querySelector('.story[data-id="' + CSS.escape(id) + '"]'); }
+  function cardById(id) {
+    const g = (digests.find((d) => d.id === current) || {}).data || {};
+    for (const s of g.sections || []) for (const c of s.stories || []) if (c.id === id) return c;
+    return null;
+  }
+  function select(el) {
+    for (const x of app.querySelectorAll(".story.sel")) x.classList.remove("sel");
+    if (!el) { selectedId = null; return; }
+    selectedId = el.dataset.id; el.classList.add("sel");
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }
+  function move(step) {
+    const rows = [...app.querySelectorAll(".story")];
+    if (!rows.length) return;
+    const i = selectedId ? rows.findIndex((r) => r.dataset.id === selectedId) : -1;
+    const next = i < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, i + step));
+    select(rows[next]);
+  }
+  // Capture phase on window: the keys work wherever focus is on the page, the date picker included
+  // (preventDefault also stops the letter from jumping the picker). Cmd/Ctrl/Alt combos stay with the browser.
+  window.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
+    const k = e.key;
+    if (t && t.tagName === "SELECT" && "jkhlo".includes(k)) t.blur();
+    if (k === "j") { e.preventDefault(); move(1); }
+    else if (k === "k") { e.preventDefault(); move(-1); }
+    else if (k === "h" || k === "l" || k === "o") {
+      if (!selectedId) { e.preventDefault(); move(1); return; }  // first press only picks the top story
+      const card = cardById(selectedId);
+      if (!card) return;
+      e.preventDefault();
+      if (k === "h") setVote(card, 1);
+      else if (k === "l") setVote(card, -1);
+      else { const a = storyEl(selectedId)?.querySelector("h3 a"); if (a) a.click(); }
+    }
+  }, true);
+
+  // back to the page: jump to the newest digest unless it is already showing
+  function toNewest() {
+    if (!digests.length || current === digests[0].id) return;
+    show(digests[0].id);
+  }
+  window.addEventListener("focus", toNewest);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") toNewest(); });
+
+  async function start() {
+    db = window.claude && await window.claude.use("db");
+    if (!db) { showState("Digests unavailable here", "Open this page in claude.ai while signed in to see the digests."); return; }
+    const slow = setTimeout(() => { if (!digests.length) showState("Still connecting", "The digest store hasn't answered yet. It will appear here as soon as it does."); }, 10000);
+    db.collection("digests").orderBy("date", "desc").limit(60).onSnapshot((snap) => {
+      if (!snap.metadata.fromCache) clearTimeout(slow);
+      digests = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, data: d.data() }));
+      if (!digests.length) { if (!snap.metadata.fromCache) showState("No digests yet", "The weekday run publishes the first one at 9:45 Pacific. It will show up here without a reload."); return; }
+      fillPicker();
+      const want = location.hash.slice(1);
+      show(current || (digests.some((d) => d.id === want) ? want : digests[0].id));
+    }, (e) => { clearTimeout(slow); showState("Digests unavailable", "The digest store stopped answering (" + (e && e.code) + "). Reload the page to try again."); });
+    db.collection("votes").limit(1000).onSnapshot((snap) => {
+      for (const d of snap.docs) if (d.exists) votes.set(d.id, d.data());
+      render();
+    }, () => {});
+  }
+  start();
+})();
+</script>

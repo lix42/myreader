@@ -38,7 +38,8 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `interests.json` | Stated interests (`-1` mute … `+1` strong), edited by hand |
 | `RUNBOOK.md` | What the scheduled run does, step by step |
 | `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
-| `docs/decisions/` | Decision records (0001–0009) |
+| `page/` | Digest page source and its data contract with the pipeline (0010) |
+| `docs/decisions/` | Decision records (0001–0010) |
 | `docs/findings/` | Dated write-ups from exploration |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
@@ -62,7 +63,7 @@ Requires Python 3.10+, stdlib only. Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PA
 
 ## Outside the repo
 
-- The digest page is a claude.ai artifact (link in `RUNBOOK.md`). Its source is not kept here; it holds the
-  `digests`, `votes` and `events` collections.
+- The digest page is a claude.ai artifact (link in `RUNBOOK.md`). Its source is `page/digest.html` (0010); its
+  database holds the `digests`, `votes` and `events` collections.
 - The weekday scheduled task ("Tech news digest", 9:45 AM PT) follows `RUNBOOK.md`. How to recreate it, and how
   to copy the page db locally or seed a new page: [`docs/setup.md`](docs/setup.md).

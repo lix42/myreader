@@ -16,7 +16,8 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 - **Don't commit `data/`, `cache/` or secrets.** They hold copyrighted newsletter content and Li's reading and
   feedback history.
 - **Don't delete files** without asking Li first.
-- **The digest page source is not kept in this repo** (Li's choice). Edit the artifact directly.
+- **The digest page source is `page/digest.html`** (0010). Edit the file, publish it to the same artifact URL
+  (`page/README.md`), and commit both together. Keep the data contract with `pipeline.py` intact.
 - **Cloudflare: only the ids in `cloud.json`.** The token reaches every D1 database and R2 bucket in the account
   (other projects' production data included). Never query, write or delete anything else. Never delete R2 objects
   or D1 rows by hand; `state-push` and `notes-push` are the only writers.

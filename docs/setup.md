@@ -26,13 +26,14 @@ If neither is set, the fetch stops with "Feedbin credentials missing". Never pri
 
 ## 3. The digest page
 
-The page source is not in this repo; it lives as a claude.ai artifact. Two options for a new account:
+The page source is `page/digest.html` (0010); the live page is a claude.ai artifact with a `db` capability. Two
+options for a new account:
 
-- **Keep the existing page** (recommended when the old account stays): share it with the new account with edit
-  access. The new account's runs then read and write the same `digests`, `votes` and `events` collections.
-- **New page**: copy the page HTML into a new artifact in the new account (ask Claude to read the old artifact
-  and publish a copy, declaring the same `db` capability), then seed its database from the local snapshot
-  (section 4). Update the link and slug in `RUNBOOK.md`.
+- **Keep the existing page**: share it with the new account with edit access. The new account's runs then read and
+  write the same `digests`, `votes` and `events` collections.
+- **New page**: publish `page/digest.html` as a new artifact in the new account with
+  `capabilities: {"db": {"rules": [{"path": "", "read": "view", "write": "owner"}]}}`, then seed its database from the
+  local snapshot (section 4). Update the link in `RUNBOOK.md`, `page/README.md` and the scheduled task's prompt.
 
 ## 4. Local copy of the online database
 
