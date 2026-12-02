@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""Source registry (docs/decisions/0011): the RSS feeds and newsletters we collect, whether each is still live and how
+often it posts, and new sources that Li's feedback points to. The registry is in D1 (`sources`, `source_suggestions`).
+data/sources.json and data/source_suggestions.json are local copies that extract and finalize read.
+
+  sync                 Feedbin subscriptions -> sources (new, renamed, removed); last entry from the run's window; an
+                       activity check (Feedbin per-feed entries) for sources not checked for a week. After `fetch`.
+  suggest              liked/opened stories whose origin no source covers -> feed discovery -> source_suggestions.
+                       After `extract` and `sync-votes`. Never subscribes.
+  status [LIST]        registry summary. LIST: active|slow|dormant|dead|unchecked|pending|unsubscribed|dupes|suggestions
+  lookup URL           read-only: is this site/post/feed tracked? If not, the feeds found for it, validated
+  add FEED_URL --tier T [--note TEXT] [--force]
+                       subscribe in Feedbin and register it (`--force`: our own fetch of the feed failed)
+  add-newsletter TITLE SIGNUP_URL --tier T [--note TEXT]
+                       register a newsletter as pending; `sync` links it when its first email reaches Feedbin
+  dismiss ORIGIN_KEY   stop suggesting an origin
+
+Feedbin: GET only, except `add`, which sends POST /v2/subscriptions.json for a feed Li asked to follow. The scheduled
+run uses sync and suggest only. Feeds and pages are fetched with GET; links that look like unsubscribe/share are skipped.
+"""
+import email.utils, hashlib, json, os, re, statistics, sys, time, urllib.error, urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
+
+import pipeline as pl
+from pipeline import P, jload, jsave, jl_read, canon, origin_key, is_social, SRC, _in
+
+NOW = datetime.now(timezone.utc)
+TODAY = pl.TODAY
+SRC_COLS = ["source_id", "kind", "title", "feed_url", "site_url", "origin_key", "publisher", "tier", "channel",
+            "feedbin_subscription_id", "feedbin_feed_id", "status", "added_at", "added_via", "last_entry_at",
+            "cadence_days", "entries_90d", "checked_at", "removed_at", "note"]
+SUG_COLS = ["origin_key", "kind", "status", "feed_url", "site_url", "title", "signal", "story_ids", "first_suggested",
+            "last_suggested", "checked_at", "note"]
+TIERS_ADDABLE = ("t1_frontend", "t2_eng_ai", "t3_keyword_gated")
+NEWSLETTER_URL = re.compile(r"^https?://[^/?]+/?\?[0-9a-f]{40}$")  # Feedbin's per-sender pseudo feed URL
+FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/feed+json", "application/rdf+xml")
+COMMON_PATHS = ("/feed", "/rss.xml", "/atom.xml", "/feed.xml", "/index.xml", "/rss")
+MAX_BYTES = 4_000_000
+
+def now_iso(): return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def to_dt(s):
+    if not s: return None
+    s = str(s).strip()
+    try: d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        try: d = email.utils.parsedate_to_datetime(s)
+        except (TypeError, ValueError, IndexError): return None
+    if d is None: return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+def days_ago(s):
+    d = to_dt(s)
+    return None if d is None else (NOW - d).total_seconds() / 86400
+def age_or_never(s):
+    a = days_ago(s); return float("inf") if a is None else a
+def new_id(seed, taken):
+    for n in range(100):
+        i = "s_" + hashlib.sha1((seed + (f"#{n}" if n else "")).encode()).hexdigest()[:10]
+        if i not in taken: return i
+    raise SystemExit("could not mint a source id")
+def norm_feed(u):
+    """Feed URL identity: scheme-less, no www, no trailing slash. Newsletter pseudo-URLs keep their hash."""
+    if not u: return ""
+    p = urllib.parse.urlsplit(u.strip())
+    host = p.netloc.lower()
+    host = host[4:] if host.startswith("www.") else host
+    return host + (p.path.rstrip("/") or "") + ("?" + p.query if p.query else "")
+
+def is_mail_host(key):
+    """Sender domains shared by many newsletters (exact host): they say nothing about who wrote it."""
+    return bool(key) and key.split("/")[0] in SRC.get("mail_hosts", [])
+def _cs():
+    import cloudstore; return cloudstore
+
+# ---------- activity -> status ----------
+def activity(dates):
+    """Published times of a feed's newest entries -> (last_entry_at, cadence_days, entries_90d)."""
+    ds = sorted((d for d in (to_dt(x) for x in dates) if d and d <= NOW + timedelta(days=1)), reverse=True)
+    if not ds: return None, None, 0
+    year = [d for d in ds if (NOW - d).days <= 365]
+    gaps = [(a - b).total_seconds() / 86400 for a, b in zip(year, year[1:])]
+    cad = round(statistics.median(gaps), 2) if len(gaps) >= 2 else None
+    return ds[0].isoformat(timespec="seconds"), cad, sum(1 for d in ds if (NOW - d).days <= 90)
+def status_of(last_entry_at, current):
+    if current in ("pending", "unsubscribed"): return current
+    age = days_ago(last_entry_at)
+    if age is None: return current if current == "dead" else "unchecked"
+    lim = SRC.get("status_days", {"active": 45, "slow": 180, "dormant": 730})
+    return "active" if age <= lim["active"] else "slow" if age <= lim["slow"] else "dormant" if age <= lim["dormant"] else "dead"
+
+# ---------- fetching and parsing feeds (GET only) ----------
+def http_get(url, timeout=12):
+    """-> (final_url, content_type, body) or raises. Follows redirects; refuses skip-listed targets."""
+    if pl.skip_url(url): raise ValueError("skip-listed URL")
+    req = urllib.request.Request(url, headers=dict(pl.UA, Accept="application/rss+xml, application/atom+xml, "
+                                 "application/feed+json, application/xml;q=0.9, text/html;q=0.8, */*;q=0.5"))
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.geturl(), r.headers.get("Content-Type", ""), r.read(MAX_BYTES)
+def _ln(tag): return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+def _kid(el, *names): return next((c for c in el if _ln(c.tag) in names), None)
+def _txt(el, *names):
+    """Text of the first child with one of these local names that has text (skips e.g. an empty atom:link in RSS)."""
+    for c in el:
+        if _ln(c.tag) in names and (c.text or "").strip(): return " ".join(c.text.split())
+    return None
+def parse_feed(body):
+    """RSS 2.0 / RSS 1.0 / Atom / JSON Feed -> {format, title, site_url, items: [{title, url, published}]} or None."""
+    head = body.lstrip()[:1]
+    if head == b"{":
+        try: j = json.loads(body)
+        except ValueError: return None
+        if "jsonfeed" not in str(j.get("version", "")): return None
+        return {"format": "json", "title": j.get("title"), "site_url": j.get("home_page_url"),
+                "items": [{"title": i.get("title"), "url": i.get("url"), "published": i.get("date_published") or i.get("date_modified")}
+                          for i in j.get("items", [])]}
+    if head != b"<": return None
+    try: root = ET.fromstring(body)
+    except ET.ParseError: return None
+    kind = _ln(root.tag)
+    if kind in ("rss", "RDF"):
+        ch = _kid(root, "channel")
+        if ch is None: return None
+        its = [e for e in root.iter() if _ln(e.tag) == "item"]
+        return {"format": "rss", "title": _txt(ch, "title"), "site_url": _txt(ch, "link"),
+                "items": [{"title": _txt(i, "title"), "url": _txt(i, "link"), "published": _txt(i, "pubDate", "date", "published")} for i in its]}
+    if kind == "feed":
+        def alt(el):
+            for l in el:
+                if _ln(l.tag) == "link" and l.get("rel", "alternate") == "alternate" and l.get("href"): return l.get("href")
+            return None
+        ents = [e for e in root if _ln(e.tag) == "entry"]
+        return {"format": "atom", "title": _txt(root, "title"), "site_url": alt(root),
+                "items": [{"title": _txt(e, "title"), "url": alt(e), "published": _txt(e, "published", "updated")} for e in ents]}
+    return None
+def validate(feed_url):
+    """Fetch and parse a feed. -> {feed_url (after redirects), ok, format, title, site_url, items, last_item_at, cadence_days, entries_90d, error}"""
+    try:
+        final, ctype, body = http_get(feed_url)
+    except Exception as e:
+        return {"feed_url": feed_url, "ok": False, "error": f"{type(e).__name__}: {str(e)[:120]}"}
+    f = parse_feed(body)
+    if not f: return {"feed_url": final, "ok": False, "error": f"not a feed ({ctype.split(';')[0] or 'unknown type'})"}
+    last, cad, n90 = activity([i.get("published") for i in f["items"]])
+    return {"feed_url": final, "ok": True, "format": f["format"], "title": f["title"],
+            "site_url": urllib.parse.urljoin(final, f["site_url"]) if f["site_url"] else None, "items": len(f["items"]),
+            "last_item_at": last, "cadence_days": cad, "entries_90d": n90, "status": status_of(last, None),
+            "latest_titles": [i.get("title") for i in f["items"][:3]]}
+
+class FeedLinks(HTMLParser):
+    def __init__(s):
+        super().__init__(); s.found = []
+    def handle_starttag(s, tag, attrs):
+        a = dict(attrs)
+        if tag == "link" and "alternate" in (a.get("rel") or "").lower().split() and \
+                (a.get("type") or "").split(";")[0].strip().lower() in FEED_TYPES and a.get("href"):
+            s.found.append((a["href"], a.get("title") or ""))
+def _page_feeds(url):
+    """-> (final_url, [feed urls]) from a page's <link rel=alternate>, or [url] when the URL is itself a feed."""
+    final, ctype, body = http_get(url)
+    if parse_feed(body): return final, [final]
+    p = FeedLinks()
+    try: p.feed(body.decode("utf-8", "replace"))
+    except Exception: pass
+    out = []
+    for href, title in p.found:
+        u = urllib.parse.urljoin(final, href)
+        if re.search(r"comments?(/|\b|feed)", u + " " + title, re.I) or u in out: continue
+        out.append(u)
+    return final, out
+def platform_feed(url):
+    """Feeds that platforms build from the URL itself (no page fetch needed)."""
+    k = origin_key(url) or ""
+    host, _, rest = k.partition("/")
+    if host in ("github.com", "gitlab.com", "codeberg.org") and rest.count("/") == 1:
+        return f"https://{host}/{rest}/releases.atom" if host == "github.com" else (
+            f"https://{host}/{rest}/-/tags?format=atom" if host == "gitlab.com" else f"https://{host}/{rest}/releases.rss")
+    if host == "medium.com" and rest: return f"https://medium.com/feed/{rest}"
+    if host == "dev.to" and rest: return f"https://dev.to/feed/{rest}"
+    if k.endswith(".substack.com"): return f"https://{k}/feed"
+    return None
+def discover(url, deadline=None):
+    """Feed URLs for a post, site or feed URL, best first: platform feed, the page's alternate links, the site root's,
+    then common paths at the root."""
+    out, err = [], None
+    def add(xs):
+        for x in xs:
+            if x not in out: out.append(x)
+    pf = platform_feed(url)
+    if pf: add([pf])
+    if is_social(origin_key(url) or ""): return out, None
+    try:
+        final, found = _page_feeds(url); add(found)
+    except Exception as e:
+        final, err = url, f"{type(e).__name__}: {str(e)[:100]}"
+    p = urllib.parse.urlsplit(final)
+    root = f"{p.scheme}://{p.netloc}/"
+    segs = [x for x in p.path.split("/") if x]
+    # a post's own page often only links its comments feed: walk up to the section and the site root
+    ups = [root + "/".join(segs[:n]) + "/" for n in range(min(len(segs) - 1, 2), 0, -1)] + [root]
+    for u in ups:
+        if out or (deadline and time.time() > deadline): break
+        if u.rstrip("/") == final.rstrip("/"): continue
+        try: add(_page_feeds(u)[1])
+        except Exception: pass
+    if not out:
+        for base in ([root + segs[0] + "/"] if len(segs) > 1 else []) + [root]:
+            for path in COMMON_PATHS:
+                if out or (deadline and time.time() > deadline): break
+                v = validate(urllib.parse.urljoin(base, path.lstrip("/")))
+                if v["ok"] and v["items"]: add([v["feed_url"]])
+    return out, (None if out else err)
+
+# ---------- D1 registry ----------
+def load_sources(cs=None):
+    cs = cs or _cs()
+    return cs.select_all("sources", SRC_COLS, "source_id")
+def load_suggestions(cs=None):
+    cs = cs or _cs()
+    rows = cs.select_all("source_suggestions", SUG_COLS, "origin_key")
+    for r in rows: r["story_ids"] = json.loads(r["story_ids"] or "[]")
+    return rows
+def save_sources(rows, cs=None):
+    cs = cs or _cs()
+    return cs.insert_rows("sources", SRC_COLS, [[r.get(c) for c in SRC_COLS] for r in rows], ["source_id"])
+def save_suggestions(rows, cs=None):
+    cs = cs or _cs()
+    return cs.insert_rows("source_suggestions", SUG_COLS,
+                          [[json.dumps(r[c]) if c == "story_ids" else r.get(c) for c in SUG_COLS] for r in rows], ["origin_key"])
+def write_local(sources=None, suggestions=None):
+    """Local copies for extract (tiers) and finalize (origins, suggestions)."""
+    if sources is not None: jsave(P("sources.json"), {"synced_at": now_iso(), "sources": sources})
+    if suggestions is not None:
+        idx = {r["story_id"]: r for r in jl_read(P("stories.jsonl"))}
+        for s in suggestions: s["liked"] = [idx[i]["title"] for i in s["story_ids"] if i in idx and idx[i].get("title")][:5]
+        jsave(P("source_suggestions.json"), {"synced_at": now_iso(), "suggestions": suggestions})
+
+def tier_from_config(title):
+    for t in pl.TIER_NAMES:
+        if title in pl.TIERS.get(t, []): return t
+    return None
+def describe_sub(s):
+    """Feedbin subscription -> registry fields."""
+    kind = "newsletter" if NEWSLETTER_URL.match(s.get("feed_url") or "") else "rss"
+    site = s.get("site_url") or ""
+    sk = origin_key(canon(site) or "") if site else None
+    if sk and (_in(sk.split("/")[0], SRC.get("feed_hosts", [])) or (kind == "newsletter" and is_mail_host(sk))): sk = None
+    if not sk and kind == "rss" and s.get("feed_url"):
+        fk = origin_key(canon(s["feed_url"]) or "")
+        sk = fk if fk and not _in(fk.split("/")[0], SRC.get("feed_hosts", [])) else None
+    return {"kind": kind, "title": s.get("title"), "feed_url": s.get("feed_url"), "site_url": site or None, "origin_key": sk,
+            "publisher": pl.publisher_of(s.get("title")), "channel": "feedbin",
+            "feedbin_subscription_id": s["id"], "feedbin_feed_id": s["feed_id"]}
+
+def _title_key(t): return re.sub(r"[\W_]+", "", (t or "").lower())
+def cmd_sync():
+    import feedbin_fetch as fb
+    cs = _cs(); t0 = time.time()
+    subs, _, st = fb.get("/subscriptions.json?mode=extended")
+    if not subs: raise SystemExit(f"sync: no subscriptions from Feedbin (HTTP {st}); registry left as is")
+    rows = {r["source_id"]: r for r in load_sources(cs)}
+    before = {i: dict(r) for i, r in rows.items()}
+    by_sub = {r["feedbin_subscription_id"]: r for r in rows.values() if r.get("feedbin_subscription_id")}
+    by_feed = {norm_feed(r["feed_url"]): r for r in rows.values() if r.get("feed_url") and r.get("channel") == "feedbin"}
+    pending = [r for r in rows.values() if r["status"] == "pending"]
+    seen, added, linked, renamed = set(), [], [], 0
+    for s in subs:
+        d = describe_sub(s)
+        r = by_sub.get(s["id"]) or (by_feed.get(norm_feed(s["feed_url"])) if norm_feed(s["feed_url"]) else None)
+        if r is None and d["kind"] == "newsletter":  # a newsletter Li signed up for: link the pending row
+            tk, ok = _title_key(d["title"]), origin_key(canon(d["site_url"] or "") or "")
+            def same(p):
+                pk = _title_key(p["title"])
+                return (p.get("origin_key") and p["origin_key"] == ok) or (min(len(pk), len(tk)) >= 5 and (pk in tk or tk in pk))
+            r = next((p for p in pending if p["source_id"] not in seen and same(p)), None)
+            if r: linked.append(r["title"])
+        if r is None:
+            r = {"source_id": new_id(s["feed_url"] or str(s["id"]), rows), "status": "unchecked", "added_at": s.get("created_at"),
+                 "added_via": "feedbin", "note": None}
+            rows[r["source_id"]] = r; added.append(d["title"])
+        if r.get("title") and r["title"] != d["title"]: renamed += 1
+        if r["status"] == "pending": d["origin_key"] = r.get("origin_key") or d["origin_key"]; d["site_url"] = r.get("site_url") or d["site_url"]
+        if r.get("origin_key") and not d["origin_key"] and not is_mail_host(r["origin_key"]) and not _in(r["origin_key"].split("/")[0], SRC.get("feed_hosts", [])):
+            d["origin_key"] = r["origin_key"]  # learned by `suggest`, or given by add-newsletter
+        if d["kind"] == "newsletter" and r.get("site_url") and is_mail_host(urllib.parse.urlsplit(d["site_url"] or "").netloc.lower().removeprefix("www.")):
+            d["site_url"] = r["site_url"]  # keep the sign-up page over a shared sender domain
+        r.update(d); seen.add(r["source_id"])
+        cfg_tier = tier_from_config(d["title"])
+        if cfg_tier: r["tier"] = cfg_tier
+        if r["status"] in ("pending", "unsubscribed"): r["status"] = "unchecked"; r["removed_at"] = None
+    gone = [r for r in rows.values() if r["source_id"] not in seen and r.get("channel") == "feedbin"
+            and r.get("feedbin_subscription_id") and r["status"] != "unsubscribed"]
+    for r in gone: r["status"] = "unsubscribed"; r["removed_at"] = TODAY
+    # newest entry per feed from this run's window (free: fetch already has it)
+    newest = {}
+    for e in jl_read(P("entries.jsonl")):
+        p = e.get("published") or e.get("created_at")
+        if p and (e["feed_id"] not in newest or p > newest[e["feed_id"]]): newest[e["feed_id"]] = p
+    by_fid = {r["feedbin_feed_id"]: r for r in rows.values() if r.get("feedbin_feed_id") and r["status"] != "unsubscribed"}
+    for fid, p in newest.items():
+        r = by_fid.get(fid); d = to_dt(p)
+        if r and d and d <= NOW + timedelta(days=1) and (not r.get("last_entry_at") or d > to_dt(r["last_entry_at"])):
+            r["last_entry_at"] = d.isoformat(timespec="seconds")
+    # weekly activity check: the newest 10 entries of each feed, from Feedbin (GET)
+    every = SRC.get("check_every_days", 7); budget = SRC.get("check_budget_s", 60)
+    due = sorted((r for r in by_fid.values() if age_or_never(r.get("checked_at")) >= every), key=lambda r: r.get("checked_at") or "")
+    def check(r):
+        if time.time() - t0 > budget: return r, None
+        try: data, _, code = fb.get(f"/feeds/{r['feedbin_feed_id']}/entries.json?per_page=10")
+        except SystemExit: return r, None  # an HTTP error on one feed: try again next run
+        return r, ([(e.get("published") or e.get("created_at")) for e in data or []] if code == 200 else [])
+    checked = 0
+    with ThreadPoolExecutor(8) as ex:
+        for r, dates in ex.map(check, due):
+            if dates is None: continue
+            last, cad, n90 = activity(dates)
+            if last and (not r.get("last_entry_at") or to_dt(last) > to_dt(r["last_entry_at"])): r["last_entry_at"] = last
+            r["cadence_days"], r["entries_90d"], r["checked_at"] = cad, n90, now_iso()
+            if not dates: r["status"] = "dead"
+            checked += 1
+    for r in rows.values(): r["status"] = status_of(r.get("last_entry_at"), r["status"]) if r["status"] != "dead" or r.get("last_entry_at") else "dead"
+    changed = [r for i, r in rows.items() if before.get(i) != r]
+    save_sources(changed, cs)
+    allrows = sorted(rows.values(), key=lambda r: r["source_id"]); write_local(sources=allrows)
+    left = len(due) - checked
+    print(f"sources sync: {len(subs)} Feedbin subscriptions, {len(added)} new, {len(linked)} pending newsletters linked, "
+          f"{renamed} renamed, {len(gone)} unsubscribed; activity checked {checked}" + (f" ({left} still due)" if left else "")
+          + f"; {len(changed)} rows written")
+    for t in added[:20]: print("  new:", t)
+    for t in linked: print("  newsletter arrived:", t)
+    print("  " + summary_line(allrows))
+
+def summary_line(rows):
+    c = {}
+    for r in rows: c[r["status"]] = c.get(r["status"], 0) + 1
+    return "status: " + ", ".join(f"{k} {c[k]}" for k in ("active", "slow", "dormant", "dead", "unchecked", "pending", "unsubscribed") if c.get(k))
+
+# ---------- suggestions from feedback ----------
+def cmd_suggest():
+    cs = _cs(); t0 = time.time(); budget = SRC.get("suggest_budget_s", 60)
+    rows = load_sources(cs); before_src = {r["source_id"]: dict(r) for r in rows}
+    by_fid = {r["feedbin_feed_id"]: r for r in rows if r.get("feedbin_feed_id")}
+    # learn origins of sources whose site URL doesn't say (Substack-by-email, feed proxies) from the posts they carry
+    for it in jload(P("items.json"), []):
+        r = by_fid.get(it.get("feed_id"))
+        if r and not r.get("origin_key") and it.get("kind") in ("post", "newsletter_post"):
+            k = origin_key(it.get("url"))
+            if k and not is_social(k): r["origin_key"] = k
+    learned = [r for r in rows if before_src[r["source_id"]] != r]
+    if learned: save_sources(learned, cs)
+    origins = {}
+    for r in rows:
+        if r.get("origin_key") and r["status"] != "unsubscribed": origins.setdefault(r["origin_key"], []).append(r)
+    # feedback signal per origin
+    idx = {r["story_id"]: r for r in jl_read(P("stories.jsonl"))}
+    sig = {}
+    for sid, v in pl.story_labels().items():
+        r = idx.get(sid)
+        if not r or not r.get("url"): continue
+        k = origin_key(r["url"])
+        if not k: continue
+        a = sig.setdefault(k, {"signal": 0.0, "stories": [], "url": r["url"]}); a["signal"] += v; a["stories"].append(sid)
+    sugg = {s["origin_key"]: s for s in load_suggestions(cs)}; before = {k: json.dumps(v, sort_keys=True) for k, v in sugg.items()}
+    minsig = SRC.get("suggest_min_signal", 2); retry = SRC.get("suggest_retry_days", 30); new, skipped = [], 0
+    for k, a in sorted(sig.items(), key=lambda x: -x[1]["signal"]):
+        followed = [r for r in origins.get(k, []) if r["status"] in ("active", "slow", "unchecked", "pending")]
+        if followed or a["signal"] < minsig: continue
+        s = sugg.get(k)
+        if s:
+            s["signal"] = round(a["signal"], 2)
+            fresh = [i for i in a["stories"] if i not in s["story_ids"]]
+            if fresh: s["story_ids"] += fresh; s["last_suggested"] = TODAY
+            if not (s["status"] == "no_feed" and age_or_never(s.get("checked_at")) >= retry): continue
+        if time.time() - t0 > budget: skipped += 1; continue
+        social = is_social(k)
+        s = s or {"origin_key": k, "kind": "social" if social else "rss", "status": "proposed", "signal": round(a["signal"], 2),
+                  "story_ids": a["stories"], "first_suggested": TODAY, "last_suggested": TODAY, "note": None}
+        silent = origins.get(k, [])
+        if social:
+            s.update(status="deferred", site_url="https://" + k, title=k, note="social account: tracking needs the self-hosted service (0005)")
+        else:
+            feeds, err = discover(a["url"], deadline=t0 + budget)
+            v = next((x for x in (validate(f) for f in feeds[:3]) if x["ok"] and x["items"]), None)
+            if v and silent and any(norm_feed(v["feed_url"]) == norm_feed(r["feed_url"]) for r in silent):
+                v = None; err = "the followed feed is the one that went quiet"
+            if v:
+                s.update(status="proposed", feed_url=v["feed_url"], site_url=v.get("site_url") or "https://" + k, title=v.get("title") or k,
+                         note=(f"replaces silent feed: {silent[0]['title']}" if silent else None)
+                         or f"{v['status']}, last post {(v.get('last_item_at') or '?')[:10]}")
+            else:
+                s.update(status="no_feed", site_url="https://" + k, title=s.get("title") or k, note=err or "no feed found")
+        s["checked_at"] = now_iso()
+        if k not in before: new.append(s)
+        sugg[k] = s
+    changed = [s for k, s in sugg.items() if before.get(k) != json.dumps(s, sort_keys=True)]
+    if changed: save_suggestions(changed, cs)
+    write_local(sources=sorted(rows, key=lambda r: r["source_id"]), suggestions=sorted(sugg.values(), key=lambda s: s["origin_key"]))
+    print(f"sources suggest: {len(learned)} source origins learned, {len(sig)} liked origins, {len(new)} new suggestions"
+          + (f", {skipped} left for the next run (time budget)" if skipped else ""))
+    for s in new:
+        print(f"  {s['status']:9} {s['origin_key']}  {s.get('feed_url') or ''}  ({s.get('note') or ''})")
+
+# ---------- status ----------
+def cmd_status(what=""):
+    cs = _cs(); rows = load_sources(cs)
+    print(summary_line(rows))
+    by_kind = {}
+    for r in rows:
+        if r["status"] != "unsubscribed": by_kind.setdefault(r["kind"], {}).setdefault(r["status"], 0); by_kind[r["kind"]][r["status"]] += 1
+    for k, c in sorted(by_kind.items()): print(f"  {k}: " + ", ".join(f"{s} {n}" for s, n in sorted(c.items())))
+    live = [r for r in rows if r["status"] in ("active", "slow") and r.get("cadence_days")]
+    if live:
+        per_week = sum(min(7 / max(r["cadence_days"], 0.1), 50) for r in live if r["status"] == "active")
+        print(f"  active feeds post about {per_week:.0f} entries/week in total")
+    if what == "dupes":
+        g = {}
+        for r in rows:
+            if r["status"] != "unsubscribed": g.setdefault(_title_key(r["title"]), []).append(r)
+        for k, rs in sorted(g.items()):
+            if len(rs) > 1: print(f"  {rs[0]['title']}: " + "; ".join(f"{r['kind']} {r['status']} {r['feed_url']}" for r in rs))
+    elif what == "suggestions":
+        for s in sorted(load_suggestions(cs), key=lambda s: (s["status"], -s["signal"])):
+            print(f"  {s['status']:9} {s['signal']:>4} {s['origin_key']}  {s.get('feed_url') or ''}  {s.get('note') or ''}")
+    elif what:
+        for r in sorted((r for r in rows if r["status"] == what), key=lambda r: r.get("last_entry_at") or "", reverse=True):
+            cad = f"every {r['cadence_days']:g}d" if r.get("cadence_days") else ""
+            print(f"  {(r.get('last_entry_at') or '-')[:10]}  {cad:>12}  {r['kind']:10} {r.get('tier') or '-':16} {r['title']}")
+
+# ---------- lookup / add (Li asks to follow something) ----------
+def tracked_matches(url, rows, subs=None):
+    nf, k = norm_feed(url), origin_key(canon(url) or url)
+    out = [{"source_id": r["source_id"], "title": r["title"], "kind": r["kind"], "status": r["status"], "tier": r.get("tier"),
+            "feed_url": r["feed_url"], "last_entry_at": r.get("last_entry_at"), "match": "feed" if norm_feed(r["feed_url"]) == nf else "origin"}
+           for r in rows if r.get("feed_url") and norm_feed(r["feed_url"]) == nf or (k and r.get("origin_key") == k)]
+    for s in subs or []:
+        if norm_feed(s.get("feed_url")) == nf and not any(o.get("feed_url") == s["feed_url"] for o in out):
+            out.append({"title": s["title"], "feed_url": s["feed_url"], "match": "feedbin (not yet in the registry: run sync)"})
+    return out
+def cmd_lookup(url):
+    import feedbin_fetch as fb
+    rows = load_sources(); subs, _, _ = fb.get("/subscriptions.json?mode=extended")
+    res = {"input": url, "origin_key": origin_key(canon(url) or url), "tracked": tracked_matches(url, rows, subs or [])}
+    t0 = time.time(); feeds, err = discover(url, deadline=t0 + 40)
+    res["candidates"] = []
+    for f in feeds[:4]:
+        v = validate(f); v["tracked"] = tracked_matches(v["feed_url"], rows, subs or [])
+        res["candidates"].append(v)
+    if err: res["error"] = err
+    if res["origin_key"] and is_social(res["origin_key"]): res["note"] = "social account: not trackable yet (0005)"
+    print(json.dumps(res, indent=1, ensure_ascii=False))
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+def feedbin_subscribe(feed_url):
+    """The one Feedbin write (0011): POST /v2/subscriptions.json. -> (status, body). 201 created, 302 already subscribed,
+    300 several feeds found (body lists them), 404 no feed."""
+    import feedbin_fetch as fb
+    req = urllib.request.Request(fb.API + "/subscriptions.json", data=json.dumps({"feed_url": feed_url}).encode(), method="POST",
+                                 headers=dict(fb.H, **{"Content-Type": "application/json; charset=utf-8"}))
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=60) as r: return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        if e.code == 302 and e.headers.get("Location"):
+            data, _, _ = fb.get(e.headers["Location"]); return 302, data
+        if e.code in (300, 404): return e.code, json.loads(e.read() or b"null") if e.code == 300 else None
+        raise SystemExit(f"Feedbin HTTP {e.code} on POST /subscriptions.json")
+
+def _flag(a, name, default=None):
+    if name in a:
+        i = a.index(name); v = a[i + 1] if i + 1 < len(a) else default; del a[i:i + 2]; return v
+    return default
+def cmd_add(a):
+    tier = _flag(a, "--tier"); note = _flag(a, "--note"); force = "--force" in a
+    a = [x for x in a if x != "--force"]
+    if len(a) != 1 or tier not in TIERS_ADDABLE: raise SystemExit("usage: sources.py add FEED_URL --tier t1_frontend|t2_eng_ai|t3_keyword_gated [--note TEXT] [--force]")
+    url = a[0]; cs = _cs(); rows = load_sources(cs)
+    hit = [m for m in tracked_matches(url, rows) if m["match"] == "feed" and m["status"] != "unsubscribed"]
+    if hit: print(json.dumps({"result": "already tracked", "tracked": hit}, indent=1, ensure_ascii=False)); return
+    v = validate(url)
+    if not v["ok"] and not force: raise SystemExit(f"add: {url} did not validate ({v['error']}). Use lookup to find the feed, or --force if Feedbin can read it.")
+    code, body = feedbin_subscribe(v["feed_url"] if v["ok"] else url)
+    if code == 300: print(json.dumps({"result": "choose a feed", "options": body}, indent=1, ensure_ascii=False)); sys.exit(2)
+    if code == 404 or not body: raise SystemExit(f"add: Feedbin found no feed at {url}")
+    d = describe_sub(body)
+    r = next((x for x in rows if x.get("feedbin_subscription_id") == body["id"]), None) or \
+        {"source_id": new_id(body["feed_url"], {x["source_id"] for x in rows}), "added_at": body.get("created_at") or now_iso(), "removed_at": None}
+    sk = origin_key(canon(url) or "")
+    sugg = {s["origin_key"]: s for s in load_suggestions(cs)}
+    via = "suggestion" if any(k in sugg and sugg[k]["status"] in ("proposed", "no_feed") for k in (d["origin_key"], sk)) else "li"
+    r.update(d, tier=tier_from_config(d["title"]) or tier, note=note or r.get("note"), added_via=r.get("added_via") or via,
+             status="unchecked", checked_at=now_iso() if v["ok"] else None)
+    if v["ok"]:
+        r.update(last_entry_at=v["last_item_at"], cadence_days=v["cadence_days"], entries_90d=v["entries_90d"])
+        r["status"] = status_of(v["last_item_at"], None) if v["last_item_at"] else "unchecked"
+        if not r.get("origin_key"): r["origin_key"] = origin_key(canon(v.get("site_url") or "") or "") or sk
+    save_sources([r], cs)
+    acc = [sugg[k] for k in {r.get("origin_key"), sk} if k in sugg and sugg[k]["status"] != "accepted"]
+    for s in acc: s["status"] = "accepted"; s["note"] = f"followed {TODAY} as {r['title']}"
+    if acc: save_suggestions(acc, cs)
+    print(json.dumps({"result": "subscribed" if code == 201 else "was already in Feedbin, registered",
+                      "source": {k: r.get(k) for k in ("source_id", "title", "kind", "tier", "status", "feed_url", "site_url", "origin_key",
+                                                         "last_entry_at", "cadence_days", "added_via")},
+                      "suggestions_accepted": [s["origin_key"] for s in acc]}, indent=1, ensure_ascii=False))
+
+def cmd_add_newsletter(a):
+    tier = _flag(a, "--tier"); note = _flag(a, "--note")
+    if len(a) != 2 or tier not in TIERS_ADDABLE: raise SystemExit("usage: sources.py add-newsletter TITLE SIGNUP_URL --tier T [--note TEXT]")
+    title, signup = a; cs = _cs(); rows = load_sources(cs)
+    sk = origin_key(canon(signup) or "")
+    if is_mail_host(sk): sk = None
+    same = [r for r in rows if r["status"] != "unsubscribed" and (_title_key(r["title"]) == _title_key(title) or (sk and r.get("origin_key") == sk))]
+    if same:
+        print(json.dumps({"result": "already tracked", "tracked": [{k: r.get(k) for k in ("title", "kind", "status", "feed_url", "origin_key")} for r in same]}, indent=1, ensure_ascii=False)); return
+    r = {"source_id": new_id("newsletter:" + signup, {x["source_id"] for x in rows}), "kind": "newsletter", "title": title, "feed_url": None,
+         "site_url": signup, "origin_key": sk, "publisher": pl.publisher_of(title), "tier": tier, "channel": "feedbin",
+         "status": "pending", "added_at": now_iso(), "added_via": "li", "note": note}
+    save_sources([r], cs)
+    print(json.dumps({"result": "pending", "source": r, "next": "Li signs up at the sign-up page with the Feedbin newsletter address "
+                      "and confirms the email in Feedbin; `sources.py sync` links the first issue to this row."}, indent=1, ensure_ascii=False))
+
+def cmd_dismiss(k):
+    cs = _cs(); s = next((x for x in load_suggestions(cs) if x["origin_key"] == k), None)
+    if not s: raise SystemExit(f"no suggestion for {k}")
+    s["status"] = "dismissed"; s["note"] = f"dismissed {TODAY}"; save_suggestions([s], cs); print(f"dismissed {k}")
+
+if __name__ == "__main__":
+    c, a = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    if c == "sync": cmd_sync()
+    elif c == "suggest": cmd_suggest()
+    elif c == "status": cmd_status(a[0] if a else "")
+    elif c == "lookup" and a: cmd_lookup(a[0])
+    elif c == "add": cmd_add(a)
+    elif c == "add-newsletter": cmd_add_newsletter(a)
+    elif c == "dismiss" and a: cmd_dismiss(a[0])
+    else: print(__doc__)

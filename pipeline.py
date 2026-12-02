@@ -18,6 +18,7 @@ Steps (each resumable, each fits one short shell call):
   notes-pull   [NAME]  R2 note (default demo-ideas) -> data/notes/<file>
   notes-push   [NAME] [SRC]  data/notes/<file> -> R2, previous version kept under history/
 Network: GET/HEAD only. Never follows links whose text/URL looks like unsubscribe/preferences/share.
+The source registry (sync, suggest, following new sources) is in sources.py (0011).
 """
 import base64, hashlib, html, json, math, os, re, shutil, sys, time, urllib.parse, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -50,10 +51,13 @@ def iso(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
 def sid(url): return hashlib.sha1(url.encode()).hexdigest()[:12]
 
 # ---------- tiers / publishers ----------
-def tier_of(title):
-    for t in ("t1_frontend", "t2_eng_ai", "t3_keyword_gated", "ignore"):
+TIER_NAMES = ("t1_frontend", "t2_eng_ai", "t3_keyword_gated", "ignore")
+def tier_of(title, feed_id=None):
+    """tiers.json by feed title wins; else the registry tier (set by `sources.py add`, 0011); else keyword-gated."""
+    for t in TIER_NAMES:
         if title in TIERS.get(t, []): return t
-    return "t3_keyword_gated"
+    t = registry()["tiers"].get(feed_id)
+    return t if t in TIER_NAMES else "t3_keyword_gated"
 PUB = {f: p for p, fs in SIG["publishers"].items() for f in fs}
 def publisher_of(feed_title): return PUB.get(feed_title, feed_title)
 KW = re.compile(r"\b(" + "|".join(re.escape(k) for k in TIERS.get("t3_keywords", [])) + r")\b", re.I)
@@ -72,6 +76,57 @@ def canon(u):
     q = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True) if not DROP_Q.match(k)]
     return urllib.parse.urlunsplit(("https", host, path, urllib.parse.urlencode(q), ""))
 def host_of(u): return urllib.parse.urlsplit(u).netloc
+
+# ---------- source registry (0011): local copy written by sources.py ----------
+SRC = SIG.get("sources", {})
+def _in(host, domains): return any(host == d or host.endswith("." + d) for d in domains)
+def origin_key(u):
+    """Who published a URL: the host, or host/<author> (host/<owner>/<repo>) on platforms. None for aggregators."""
+    try: p = urllib.parse.urlsplit(u or "")
+    except ValueError: return None
+    host = p.netloc.lower().split(":")[0]
+    host = host[4:] if host.startswith("www.") else host
+    if not host or _in(host, SRC.get("aggregator_hosts", [])): return None
+    n = SRC.get("platform_hosts", {}).get(host)
+    if not n: return host
+    segs = [x for x in p.path.split("/") if x][:n]
+    return (host + "/" + "/".join(segs)).lower() if len(segs) == n else None
+def is_social(key): return bool(key) and _in(key.split("/")[0], SRC.get("social_hosts", []))
+_REG = None
+def registry():
+    """data/sources.json (from `sources.py sync`) -> {tiers: {feedbin_feed_id: tier}, origins: {origin_key: [status]}}."""
+    global _REG
+    if _REG is None:
+        rows = jload(P("sources.json"), {}).get("sources", [])
+        _REG = {"tiers": {r["feedbin_feed_id"]: r["tier"] for r in rows if r.get("tier") and r.get("feedbin_feed_id")
+                          and r.get("status") != "unsubscribed"}, "origins": {}}
+        for r in rows:
+            if r.get("origin_key") and r.get("status") != "unsubscribed":
+                _REG["origins"].setdefault(r["origin_key"], []).append(r["status"])
+    return _REG
+CHANNEL = {"post": "rss", "newsletter_post": "newsletter", "newsletter_link": "newsletter", "hn": "hn", "lobsters": "lobsters"}
+def via_of(sources):
+    """Channels that surfaced a story: [{name, kind, publisher}], one per publisher and channel kind."""
+    out, seen = [], set()
+    for x in sources:
+        k = (x.get("publisher"), CHANNEL.get(x.get("kind"), x.get("kind")))
+        if k in seen: continue
+        seen.add(k); out.append({"name": x.get("feed") or x.get("publisher"), "kind": k[1], "publisher": k[0]})
+    return out
+def origin_info(url, suggestions):
+    """Is the story's origin followed? followed | silent (only dormant/dead feeds) | pending | new. Adds a found feed.
+    (Arriving through an RSS feed is not enough: link blogs post other sites' URLs.)"""
+    k = origin_key(url)
+    if not k: return None
+    sts = registry()["origins"].get(k, [])
+    if any(s in ("active", "slow", "unchecked") for s in sts): st = "followed"
+    elif "pending" in sts: st = "pending"
+    elif sts: st = "silent"
+    else: st = "new"
+    o = {"key": k, "status": st, "social": is_social(k)}
+    sg = suggestions.get(k)
+    if st != "followed" and sg and sg.get("status") == "proposed" and sg.get("feed_url"): o["feed"] = sg["feed_url"]
+    return o
 def is_primary(u):
     h, hp = host_of(u), u.split("://", 1)[-1]
     return any(h == d or h.endswith("." + d) for d in SIG["primary_domains"]) or \
@@ -188,10 +243,10 @@ def cmd_fetch(budget=150):
 
 # ---------- step: extract ----------
 def entry_items(e, feed_title):
-    tier = tier_of(feed_title)
+    tier = tier_of(feed_title, e.get("feed_id"))
     if tier == "ignore": return [], []
     pub = publisher_of(feed_title); published = e.get("published") or e["created_at"]
-    base = {"entry_id": e["id"], "feed": feed_title, "publisher": pub, "tier": tier, "published": published}
+    base = {"entry_id": e["id"], "feed_id": e.get("feed_id"), "feed": feed_title, "publisher": pub, "tier": tier, "published": published}
     if "newsletters.feedbinusercontent.com" not in (e.get("url") or ""):
         u = canon(e.get("url") or "")
         if not u: return [], []
@@ -289,7 +344,7 @@ def build_stories():
                                          "lobsters": {"score": 0, "comments": 0, "tags": []}, "primary": is_primary(it["url"]), "earliest": it.get("published") or ""})
         if it.get("title") and it["title"] not in s["titles"]: s["titles"].append(it["title"])
         if it.get("snippet") and len(s["snippets"]) < 3 and it["snippet"] not in s["snippets"]: s["snippets"].append(it["snippet"])
-        s["sources"].append({k: it.get(k) for k in ("publisher", "feed", "tier", "kind", "published", "newsletter")})
+        s["sources"].append({k: it.get(k) for k in ("publisher", "feed", "feed_id", "tier", "kind", "published", "newsletter")})
         s["publishers"].add(it["publisher"]); s["tiers"].add(it["tier"])
         if it.get("published") and (not s["earliest"] or it["published"] < s["earliest"]): s["earliest"] = it["published"]
         if it.get("hn") and it["hn"]["points"] > s["hn"]["points"]: s["hn"] = it["hn"]
@@ -315,7 +370,8 @@ def cmd_candidates(n=100):
     def slim(s):
         return {"id": s["id"], "url": s["url"], "titles": s["titles"][:3], "snippets": s["snippets"][:2], "pre": s["pre"],
                 "publishers": sorted(s["publishers"]), "tiers": sorted(s["tiers"]), "primary": s["primary"],
-                "hn": s["hn"], "lobsters": s["lobsters"]["score"], "earliest": (s["earliest"] or "")[:10], "first_seen": s["first_seen"]}
+                "hn": s["hn"], "lobsters": s["lobsters"]["score"], "earliest": (s["earliest"] or "")[:10], "first_seen": s["first_seen"],
+                "via": via_of(s["sources"])}
     run = P("runs", TODAY); os.makedirs(run, exist_ok=True)
     jsave(os.path.join(run, "candidates.json"), [slim(s) for s in pick + extra])
     jsave(os.path.join(run, "all_stories.json"), [dict(slim(s), sources=s["sources"]) for s in stories])
@@ -348,6 +404,7 @@ def cmd_finalize():
     last = st0.get("prev_digest_date") if st0.get("last_digest_date") == TODAY else st0.get("last_digest_date")
     rows, scored, mutedl = [], [], []
     icfg, ilearned = load_interests()
+    sugg = {x["origin_key"]: x for x in jload(P("source_suggestions.json"), {}).get("suggestions", [])}
     for root, ids in groups.items():
         meta = llm[root]; cs = [cands[i] for i in ids]
         pubs = {p for c in cs for p in c["publishers"] if p not in ("hn", "lobsters")}
@@ -364,9 +421,11 @@ def cmd_finalize():
         muted = iv <= -0.8 and f["impact"] < icfg.get("mute_impact_floor", 0.85)
         sc = round(sc * (1 + icfg.get("rank_weight", 0.4) * iv), 3)
         hn_id = next((c["hn"]["id"] for c in cs if c["hn"]["id"]), None)
+        via = list({(v["publisher"], v["kind"]): v for c in cs for v in c.get("via", [])}.values())
         rec = {"run": TODAY, "story_id": root, "merged": ids, "url": cands[root]["url"], "title": meta.get("title") or cands[root]["titles"][0],
                "summary": meta.get("summary", ""), "entity_key": meta.get("entity_key"), "score": sc, "features": f,
-               "publishers": sorted(pubs), "first_seen": first, "hn_id": hn_id}
+               "publishers": sorted(pubs), "first_seen": first, "hn_id": hn_id,
+               "via": via, "origin": origin_info(cands[root]["url"], sugg)}
         rec["muted"] = muted; rows.append(rec)
         if muted:
             if sc >= 1.0: mutedl.append({"title": rec["title"], "tag": itag})
@@ -383,13 +442,17 @@ def cmd_finalize():
         return {"id": r["story_id"], "title": r["title"], "url": r["url"], "summary": r["summary"], "area": r["features"]["area"],
                 "impact_type": r["features"]["impact_type"], "score": r["score"], "sources": r["publishers"][:6],
                 "tags": r["features"].get("tags", [])[:5], "interest": r["features"].get("interest", 0), "interest_tag": r["features"].get("interest_tag"),
-                "hn": {"points": r["features"]["hn_points"], "url": f"https://news.ycombinator.com/item?id={r['hn_id']}"} if r["hn_id"] else None}
+                "hn": {"points": r["features"]["hn_points"], "url": f"https://news.ycombinator.com/item?id={r['hn_id']}"} if r["hn_id"] else None,
+                "via": [{"name": v["name"], "kind": v["kind"]} for v in r["via"][:6]], "origin": r["origin"]}
     for key, title, rs in (("new", "New today: frontend", new), ("confirmed", "Confirmed this week: frontend", conf), ("other", "Outside frontend", other)):
         sections.append({"key": key, "title": title, "stories": [card(r) for r in rs]})
         for r in rs:
             for i in r["merged"]: ss.setdefault(i, {"first_seen": r["first_seen"], "reported": []})["reported"].append(TODAY)
+    open_sugg = sorted((x for x in sugg.values() if x.get("status") == "proposed"), key=lambda x: (-x["signal"], x["origin_key"]))
     digest = {"date": TODAY, "generated_at": NOW.isoformat(), "since": last, "sections": sections,
-              "muted": mutedl[:20], "stats": {"candidates": len(cands), "stories_scored": len(scored) + len(mutedl)}}
+              "muted": mutedl[:20], "stats": {"candidates": len(cands), "stories_scored": len(scored) + len(mutedl)},
+              "source_suggestions": [{k: x.get(k) for k in ("origin_key", "kind", "title", "feed_url", "site_url", "first_suggested")}
+                                     | {"liked": x.get("liked", [])[:3]} for x in open_sugg[:8]]}
     jsave(os.path.join(run, "digest.json"), digest); jsave(P("story_state.json"), ss)
     st = jload(P("state.json"), {})
     if st.get("last_digest_date") != TODAY: st["prev_digest_date"] = st.get("last_digest_date")

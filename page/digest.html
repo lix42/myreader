@@ -85,6 +85,18 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
 @media (max-width: 860px) { .keys { display: none; } }
 .empty { padding: 14px 0; color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); }
 .muted-list { margin: 0; padding: 0 0 0 18px; color: var(--muted); font-size: 13.5px; display: grid; gap: 4px; }
+/* channels that surfaced a story (RSS, newsletter, HN...) and whether its origin is a followed source (0011) */
+.via { display: inline-flex; align-items: center; gap: 4px; }
+.ch { font: 600 9.5px/1 var(--mono); letter-spacing: .04em; padding: 2px 4px; border-radius: 3px; border: 1px solid var(--rule); color: var(--muted); }
+.ch.newsletter { border-color: var(--a-ai); color: var(--a-ai); } .ch.rss { border-color: var(--accent); color: var(--accent); }
+.origin.new, .origin.silent { color: var(--fg); }
+.origin .st { color: var(--muted); }
+.origin.new .st, .origin.silent .st { color: var(--accent); }
+.sugg { list-style: none; margin: 0; padding: 0; display: grid; }
+.sugg li { padding: 10px 0; border-top: 1px solid var(--rule); display: grid; gap: 2px; font-size: 14px; }
+.sugg .why { font-size: 12.5px; color: var(--muted); }
+.sugg .row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font: 400 12px/1.4 var(--mono); color: var(--muted); }
+.sugg .row a { color: var(--muted); }
 .state { padding: 40px 0; display: grid; gap: 8px; }
 .state h1 { margin: 0; font: 700 28px/1.1 var(--display); }
 .state p { margin: 0; color: var(--muted); max-width: 60ch; }
@@ -118,6 +130,9 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
 
 <script>
 (() => {
+  const CHANNELS = { rss: ["RSS", "RSS feed"], newsletter: ["NL", "Newsletter"], hn: ["HN", "Hacker News"], lobsters: ["LOB", "Lobsters"], social: ["SOC", "Social"] };
+  const ORIGIN = { followed: ["", "A source we follow publishes this site"], new: ["not followed", "No RSS feed or newsletter of ours covers this site"],
+    silent: ["feed silent", "We follow this site, but its feed has gone quiet (moved?)"], pending: ["newsletter pending", "Newsletter sign-up not confirmed yet"] };
   const SECTION_TITLES = { new: "New today: frontend", confirmed: "Confirmed this week: frontend", other: "Outside frontend" };
   const ICON_UP = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6.5 9.2v8H3.8v-8h2.7zM6.5 9.2l3.3-6.4c1.3 0 2.2 1 2 2.3l-.5 2.9h4.3c1.1 0 1.9 1 1.6 2.1l-1.4 5.6c-.2.9-1 1.5-1.9 1.5H6.5"/></svg>';
   const ICON_DOWN = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M13.5 10.8v-8h2.7v8h-2.7zM13.5 10.8l-3.3 6.4c-1.3 0-2.2-1-2-2.3l.5-2.9H4.4c-1.1 0-1.9-1-1.6-2.1l1.4-5.6c.2-.9 1-1.5 1.9-1.5h7.4"/></svg>';
@@ -228,18 +243,29 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
     const interest = Number(card.interest || 0);
     const hn = card.hn && safeUrl(card.hn.url) ? card.hn : null;
     const sources = Array.isArray(card.sources) ? card.sources : [];
+    const via = Array.isArray(card.via) ? card.via : null;   // newer digests: [{name, kind}]
+    const o = card.origin && card.origin.key ? card.origin : null;
+    const ost = o ? (ORIGIN[o.status] || ["", ""]) : null;
+    const feed = o ? safeUrl(o.feed) : null;
     const li = h("li", { class: "story" + (opened ? " opened" : ""), "data-id": card.id },
       h("div", { class: "main" },
         h("div", { class: "kicker" },
           h("span", { class: "area " + String(card.area || "other").replace(/[^a-z]/g, ""), text: card.area || "other" }),
           card.impact_type ? h("span", { text: String(card.impact_type).replace(/_/g, " ") }) : null,
-          sources.length ? h("span", { text: sources.slice(0, 4).join(" · ") }) : null),
+          via ? via.slice(0, 4).map((v) => {
+            const ch = CHANNELS[v.kind] || [String(v.kind || "?").toUpperCase(), String(v.kind || "")];
+            const label = v.name && v.name !== ch[1] ? v.name : null;
+            return h("span", { class: "via", title: ch[1] + (label ? ": " + label : "") }, h("span", { class: "ch " + String(v.kind || "").replace(/[^a-z]/g, ""), text: ch[0] }), label);
+          }) : (sources.length ? h("span", { text: sources.slice(0, 4).join(" · ") }) : null)),
         h("h3", {}, titleEl),
         card.summary ? h("p", { class: "summary", text: card.summary }) : null,
         h("div", { class: "foot" },
           tags.map((t) => h("span", { class: "tag", text: t })),
           interest && card.interest_tag ? h("span", { class: "interest " + (interest > 0 ? "pos" : "neg"), title: "Interest applied to the ranking", text: (interest > 0 ? "+" : "") + interest.toFixed(2) + " " + card.interest_tag }) : null,
           hn ? h("a", { href: hn.url, target: "_blank", rel: "noopener", text: "HN " + (hn.points || 0) }) : null,
+          o ? h("span", { class: "origin " + String(o.status || "").replace(/[^a-z]/g, ""), title: ost[1] },
+            o.key, ost[0] ? h("span", { class: "st", text: " · " + ost[0] }) : null) : null,
+          feed ? h("a", { href: feed, target: "_blank", rel: "noopener", title: "Feed found for this site", text: "feed ↗" }) : null,
           typeof card.score === "number" ? h("span", { title: "Final score", text: "score " + card.score.toFixed(2) }) : null)),
       h("div", { class: "votes" },
         h("button", { class: "vote up", type: "button", "aria-pressed": v === 1 ? "true" : "false", "aria-label": "More like this", disabled: !canWrite, onclick: () => setVote(card, 1) }),
@@ -280,6 +306,20 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
     if (muted.length) kids.push(h("section", { "aria-label": "Muted" },
       h("h2", {}, "Muted", h("span", { class: "count", text: String(muted.length) })),
       h("ul", { class: "muted-list" }, muted.map((m) => h("li", {}, (m.title || "") + (m.tag ? " (" + m.tag + ")" : ""))))));
+    const sugg = Array.isArray(g.source_suggestions) ? g.source_suggestions : [];
+    if (sugg.length) kids.push(h("section", { "aria-label": "Sources to consider" },
+      h("h2", {}, "Sources to consider", h("span", { class: "count", text: String(sugg.length) })),
+      h("p", { class: "note" }, "Sites behind stories you liked or opened that none of our feeds cover. To follow one, tell Claude ",
+        h("code", { text: "/follow-source <feed>" }), "."),
+      h("ul", { class: "sugg" }, sugg.map((x) => {
+        const site = safeUrl(x.site_url), fu = safeUrl(x.feed_url);
+        const liked = Array.isArray(x.liked) ? x.liked : [];
+        return h("li", {},
+          site ? h("a", { href: site, target: "_blank", rel: "noopener", text: x.title || x.origin_key }) : (x.title || x.origin_key),
+          liked.length ? h("div", { class: "why", text: "You liked: " + liked.join(" · ") }) : null,
+          h("div", { class: "row" }, h("span", { text: x.origin_key }),
+            fu ? h("a", { href: fu, target: "_blank", rel: "noopener", text: "feed ↗" }) : (x.feed_url ? h("span", { text: x.feed_url }) : null)));
+      }))));
     app.replaceChildren(...kids);
     if (selectedId) { const el = storyEl(selectedId); if (el) el.classList.add("sel"); else selectedId = null; }
     if (io) { io.disconnect(); for (const el of app.querySelectorAll(".story")) io.observe(el); }

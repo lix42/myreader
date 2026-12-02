@@ -62,7 +62,8 @@ Claude does:
 Everything below exists already for Li's account. This section is how to recreate it.
 
 **Cloudflare** (account id in `cloud.json`):
-- D1 database `myreader`, schema from `migrations/` (`python3 pipeline.py d1-migrate`).
+- D1 database `myreader`, schema from `migrations/` (`python3 pipeline.py d1-migrate`). `0002_sources.sql` adds the
+  source registry (0011); `python3 sources.py sync` fills it from Feedbin.
 - R2 bucket `myreader-notes`, object `demo-ideas.md`. Old versions are kept under `history/demo-ideas/`.
 - An API token (custom token, this account only) with **Account → D1 → Edit** and
   **Account → Workers R2 Storage → Edit**. New ids go in `cloud.json`.

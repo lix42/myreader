@@ -214,5 +214,87 @@
   "hn_min_points_channel": 200,
   "t3_ext_points": 100
  },
- "_note_skip": "skip_domains apply to resolved targets; tracker hosts listed in resolve_hosts must not be in skip_domains."
+ "_note_skip": "skip_domains apply to resolved targets; tracker hosts listed in resolve_hosts must not be in skip_domains.",
+ "sources": {
+  "_note": "Source registry (docs/decisions/0011). status_days: last entry age limits for active/slow/dormant (older = dead). platform_hosts: host -> path segments that name an author or project (origin keys). Suggestions need suggest_min_signal from feedback on one origin (upvote 3, open 1, downvote -3).",
+  "status_days": {
+   "active": 45,
+   "slow": 180,
+   "dormant": 730
+  },
+  "check_every_days": 7,
+  "check_budget_s": 60,
+  "suggest_min_signal": 2,
+  "suggest_budget_s": 60,
+  "suggest_retry_days": 30,
+  "platform_hosts": {
+   "github.com": 2,
+   "gitlab.com": 2,
+   "codeberg.org": 2,
+   "medium.com": 1,
+   "dev.to": 1,
+   "substack.com": 1,
+   "youtube.com": 1,
+   "x.com": 1,
+   "twitter.com": 1,
+   "bsky.app": 2,
+   "threads.net": 1,
+   "linkedin.com": 2,
+   "mastodon.social": 1,
+   "hachyderm.io": 1,
+   "fosstodon.org": 1,
+   "devblogs.microsoft.com": 1,
+   "github.io": 0
+  },
+  "social_hosts": [
+   "youtube.com",
+   "x.com",
+   "twitter.com",
+   "bsky.app",
+   "threads.net",
+   "linkedin.com",
+   "mastodon.social",
+   "hachyderm.io",
+   "fosstodon.org"
+  ],
+  "aggregator_hosts": [
+   "news.ycombinator.com",
+   "lobste.rs",
+   "reddit.com",
+   "old.reddit.com",
+   "t.co",
+   "google.com",
+   "newsletters.feedbinusercontent.com",
+   "feedbin.com"
+  ],
+  "feed_hosts": [
+   "feeds.feedburner.com",
+   "feeds2.feedburner.com",
+   "feedproxy.google.com",
+   "feed.feedsky.com",
+   "rss.app",
+   "feeds.feedblitz.com"
+  ],
+  "mail_hosts": [
+   "substack.com",
+   "beehiiv.com",
+   "mail.beehiiv.com",
+   "convertkit.com",
+   "kit.com",
+   "buttondown.email",
+   "buttondown.com",
+   "mailchimp.com",
+   "list-manage.com",
+   "ghost.io",
+   "sendibm1.com",
+   "sp1-brevo.net",
+   "gmail.com",
+   "googlemail.com",
+   "outlook.com",
+   "hey.com",
+   "fastmail.com",
+   "curatedmail.co",
+   "getrevue.co"
+  ]
+ }
 }
