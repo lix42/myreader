@@ -113,7 +113,7 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
 <header class="bar">
   <div class="wrap">
     <div class="brand">my<span>reader</span></div>
-    <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> next/prev</span><span><kbd>h</kbd> like</span><span><kbd>l</kbd> dislike</span><span><kbd>o</kbd> open</span></div>
+    <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> next/prev</span><span><kbd>h</kbd>/<kbd>s</kbd> like</span><span><kbd>l</kbd> dislike</span><span><kbd>o</kbd>/<kbd>v</kbd> open</span></div>
     <nav class="nav" aria-label="Digest dates">
       <button class="iconbtn" id="prev" type="button" aria-label="Previous digest" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3L5 8l5 5"/></svg></button>
       <select id="datepick" aria-label="Choose a digest"><option>Loading…</option></select>
@@ -347,7 +347,7 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
   nextBtn.addEventListener("click", () => { const i = digests.findIndex((d) => d.id === current); if (i > 0) show(digests[i - 1].id); });
   window.addEventListener("hashchange", () => { const d = location.hash.slice(1); if (d && d !== current) show(d); });
 
-  // ---- keyboard: j/k move between stories, h like, l dislike, o open ----
+  // ---- keyboard: j/k move between stories, h or s like, l dislike, o or v open ----
   function storyEl(id) { return app.querySelector('.story[data-id="' + CSS.escape(id) + '"]'); }
   function cardById(id) {
     const g = (digests.find((d) => d.id === current) || {}).data || {};
@@ -374,7 +374,7 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
-    const k = e.key;
+    const k = e.key === "s" ? "h" : e.key === "v" ? "o" : e.key;  // s and v are aliases of h and o
     if (t && t.tagName === "SELECT" && "jkhlo".includes(k)) t.blur();
     if (k === "j") { e.preventDefault(); move(1); }
     else if (k === "k") { e.preventDefault(); move(-1); }
