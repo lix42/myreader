@@ -8,7 +8,9 @@ and skip the basics. Scope is important tech news in general, with frontend as t
 Start with `README.md`, then `docs/decisions/` for why things are the way they are.
 
 ## Hard rules
-- **Feedbin: GET only.** Never mark entries read, star, unsubscribe or change anything in the account.
+- **Feedbin: GET only**, with one exception: `sources.py add` may subscribe a feed **Li asked to follow**
+  (skill `follow-source`, 0011). The scheduled run never subscribes. Never mark entries read, star, unsubscribe or
+  change anything else in the account.
 - **Never print, copy or move `feedbin.env` or `cloudflare.env`**, the `FEEDBIN_*` or `CLOUDFLARE_API_TOKEN` environment variables, and never put credentials
   in code, output, commits or the artifact.
 - **Newsletter links**: never follow unsubscribe, preference, share or account links. Keep the `skip_*` filters in
@@ -20,7 +22,10 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
   (`page/README.md`), and commit both together. Keep the data contract with `pipeline.py` intact.
 - **Cloudflare: only the ids in `cloud.json`.** The token reaches every D1 database and R2 bucket in the account
   (other projects' production data included). Never query, write or delete anything else. Never delete R2 objects
-  or D1 rows by hand; `state-push` and `notes-push` are the only writers.
+  or D1 rows by hand; `state-push` and `notes-push` are the only writers, plus `sources.py` for the `sources` and
+  `source_suggestions` tables (0011).
+- **The source registry lives in D1** (0011): every RSS feed and newsletter we collect, its status and cadence.
+  Follow new sources with the `follow-source` skill, so Feedbin and the registry stay in step.
 - **Run state lives in D1, the demo-ideas backlog in R2** (0009). Cloud runs start with `state-pull` / `notes-pull`
   and must `state-push` / `notes-push` before they end, or the run's state is lost. `demo-ideas.md` lives only in R2.
 
@@ -42,6 +47,8 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 - Feedbin paginates with a non-standard `Links` header, and `since` filters on `created_at`, not `published`
   (re-imported archives look new).
 - Cooperpress newsletters (JavaScript Weekly, Frontend Focus, Node Weekly, React Status) count as **one** publisher.
+- Feedbin newsletter subscriptions have pseudo feed URLs `http://<sender-domain>?<40 hex>`. Substack sends all of them
+  from `substack.com`, so their origin is learned from the posts they carry (0011).
 - Reddit and Bluesky refuse unauthenticated requests. They're deferred to a future self-hosted service.
 - Feedback is positive-unlabeled. Li rarely presses 👎, so opens and seen-but-skipped stories carry the
   negative signal (0007).

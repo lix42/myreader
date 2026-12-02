@@ -11,12 +11,17 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 0. **Restore state**: `python3 pipeline.py state-pull` then `python3 pipeline.py notes-pull`. If either fails, stop
    and report it. Do not run on empty state, because it would re-report old stories as new.
 1. **Fetch**: `python3 pipeline.py fetch`
+1a. **Sources** (0011): `python3 sources.py sync` (Feedbin subscriptions → the D1 registry, activity, and
+   `data/sources.json`, which extract reads for tiers). If it fails, report it and continue: the digest still works,
+   only registry tiers and origin markers are missing.
 2. **Sync feedback** (0006, 0007): `db_query` the page's `votes` collection (ordered by `updatedAt`, limit 1000) and the
    `events` collection (documents are per digest date with `opens` and `seen` maps; read all of them, limit 100). Write
    `{"votes": [{id, data}...], "events": [{id, data}...]}` to `data/runs/D/feedback.json` (`mkdir -p` first; use a python
    one-liner with json.dumps of what you read), then run `python3 pipeline.py sync-votes data/runs/D/feedback.json`
    and `python3 pipeline.py interests`.
 3. **Extract**: `python3 pipeline.py extract`. Repeat while it says "re-run extract".
+3a. **Source suggestions** (0011): `python3 sources.py suggest`. Liked or opened stories whose site no live source
+   covers get a feed lookup. New ones are printed for the report. It never subscribes. If it fails, report it and continue.
 4. **Signals**: `python3 pipeline.py signals`
 5. **Candidates**: `python3 pipeline.py candidates`, then print `data/runs/D/candidates.json` compactly
    (id, pre, primary, hn points, publishers, first title, url, first snippet).
@@ -44,6 +49,7 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
    under "Backlog" in the existing format (feature, source link + digest date + story id, why, demo angle,
    `Status: idea`). Facts from the title/snippet only. Skip anything already listed (match by URL). Also add any story
    Li calls out for the demo project. Then `python3 pipeline.py notes-push`.
+   (The digest now also carries `via`/`origin` per card and `source_suggestions`; publish it exactly as printed.)
 8. **Publish**: `db_get` `digests/D` (for ifVersion if it exists), then `db_write` op `set` at `digests/D` with the digest
    JSON as the document. Copy it exactly as printed.
 9. **Commit**: no commit is needed for data (state is in D1, notes in R2, `data/` is gitignored). Only commit if you
@@ -51,9 +57,14 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
    **Follow-up replies**: if Li replies in the run's session saying they reacted to the digest (votes, opens),
    re-run step 2 right away (re-read `votes` and `events`, rewrite `feedback.json`, `sync-votes`, `interests`), then
    `state-push`, and report the new counts. Don't republish the digest.
+   If Li replies asking to follow a source (a suggestion or a URL), use the `follow-source` skill.
 10. **Report**: one short message with the page link, the top 3 titles, and any step that failed or looked off
-    (e.g. 0 items fetched, resolver failures, Feedbin or Cloudflare 401, a failed state-push).
+    (e.g. 0 items fetched, resolver failures, Feedbin or Cloudflare 401, a failed state-push). Add one line on
+    sources: new sources to consider from step 3a (origin + feed), and from step 1a any new or unsubscribed sources
+    and newsletters that arrived. Say "To follow one, reply: follow <feed>".
 
 ## On request (not part of the daily run)
+- **Follow a source / what do we follow**: the `follow-source` skill (`sources.py lookup`, `add`, `add-newsletter`,
+  `status`, `dismiss`).
 - **Schema change**: add `migrations/NNNN_*.sql`, run `python3 pipeline.py d1-migrate`, and update `STATE_TABLES` in `pipeline.py`.
 - **Local db copy** / **seeding a new page**: follow `docs/setup.md` section 4 (`db-import`, `db-seed`).
