@@ -37,4 +37,4 @@ Access rule: everyone with access reads, only the owner writes (`{"db": {"rules"
 
 Channel badges (RSS / NL / HN) and a "not followed" / "feed silent" marker per story, a "Sources to consider"
 list at the end. Date picker with previous/next, jump to the newest digest when the page regains focus, keyboard shortcuts
-(`j`/`k` move, `h` like, `l` dislike, `o` open), vote toggles, opened stories dimmed, light and dark themes.
+(`j`/`k` move, `h` or `s` like, `l` dislike, `o` or `v` open), vote toggles, opened stories dimmed, light and dark themes.
