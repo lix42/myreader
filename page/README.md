@@ -25,7 +25,7 @@ The page and the pipeline only meet in the page's database. Keep these shapes, o
 | `events` | `YYYY-MM-DD` | the page | `{date, opens: {story_id: ts}, seen: {story_id: ts}}` |
 
 A card is `{id, title, url, summary, area, impact_type, score, sources, tags, interest, interest_tag, hn: {points, url} | null,
-via, origin}` (0011): `via` = `[{name, kind: rss | newsletter | hn | lobsters}]`, the channels that surfaced the story;
+via, origin}` (0011): `via` = `[{name, kind: rss | newsletter | hn | lobsters | github}]` (github since 0013), the channels that surfaced the story;
 `origin` = `{key, status: followed | new | silent | pending, social, feed?}` or null. Digests before 2026-12-02 have
 neither, and the page falls back to `sources`. A digest may carry `source_suggestions`:
 `[{origin_key, kind, title, feed_url, site_url, first_suggested, liked: [title]}]`.
