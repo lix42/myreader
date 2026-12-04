@@ -41,7 +41,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `RUNBOOK.md` | What the scheduled run does, step by step |
 | `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
 | `page/` | Digest page source and its data contract with the pipeline (0010) |
-| `docs/decisions/` | Decision records (0001–0011) |
+| `docs/decisions/` | Decision records (0001–0012) |
 | `docs/findings/` | Dated write-ups from exploration |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
