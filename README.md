@@ -31,6 +31,8 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `feedbin_fetch.py` | Read-only Feedbin v2 client (GET only); also used for one-off exploration pulls |
 | `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status`, `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
 | `.claude/skills/follow-source/` | Skill: follow an RSS feed or newsletter Li names, end to end |
+| `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds into D1. Not deployed yet |
+| `selffetch.py` | Read-only views of the fetcher's D1 tables: `status`, `compare` (vs Feedbin) |
 | `cloudstore.py` | Cloudflare D1 (run state) and R2 (Markdown notes) client, stdlib only (0009) |
 | `cloud.json` | Cloudflare account, D1 database and R2 bucket ids (not secrets) |
 | `migrations/` | D1 schema, numbered SQL files applied by `pipeline.py d1-migrate` |
@@ -41,7 +43,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `RUNBOOK.md` | What the scheduled run does, step by step |
 | `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
 | `page/` | Digest page source and its data contract with the pipeline (0010) |
-| `docs/decisions/` | Decision records (0001–0011) |
+| `docs/decisions/` | Decision records (0001–0012) |
 | `docs/findings/` | Dated write-ups from exploration |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
