@@ -5,6 +5,7 @@ Steps (each resumable, each fits one short shell call):
   fetch        delta-fetch Feedbin entries into data/entries.jsonl (rolling window)
   extract      entries -> items (newsletter links extracted; trackers decoded/resolved, cached)
   signals      HN + Lobsters: channel items and attention for candidate URLs
+  releases     GitHub releases of the watchlist repos (watchlist.json) -> channel items (0013)
   candidates   cluster -> stories, pre-score -> data/runs/<date>/candidates.json
   finalize     merge Claude's llm.json, final score -> stories.jsonl, digest.json, state
   sync-votes   votes + opens/seen (from artifact db) -> data/feedback.jsonl events
@@ -105,7 +106,8 @@ def registry():
             if r.get("origin_key") and r.get("status") != "unsubscribed":
                 _REG["origins"].setdefault(r["origin_key"], []).append(r["status"])
     return _REG
-CHANNEL = {"post": "rss", "newsletter_post": "newsletter", "newsletter_link": "newsletter", "hn": "hn", "lobsters": "lobsters"}
+CHANNEL = {"post": "rss", "newsletter_post": "newsletter", "newsletter_link": "newsletter", "hn": "hn", "lobsters": "lobsters", "github": "github"}
+CHANNEL_PUBS = ("hn", "lobsters", "github")   # channels, not independent publishers: never count as corroboration
 def via_of(sources):
     """Channels that surfaced a story: [{name, kind, publisher}], one per publisher and channel kind."""
     out, seen = [], set()
@@ -330,13 +332,66 @@ def cmd_signals():
     jsave(P("signals_cache.json"), sigcache); jsave(P("channel_items.json"), ch)
     print(f"signals: {len(ch)} channel items (hn {len(hn.get('hits', []))}, lobsters {len(lob)}), attention looked up {len(stale)}")
 
+# ---------- step: releases (0013) ----------
+PRERELEASE = re.compile(r"(?<![a-z])(alpha|beta|rc|canary|next|nightly|preview|pre|dev|insiders|experimental|snapshot)[.\-_]?\d*\b", re.I)
+def release_level(tag):
+    """major | minor | patch from the first x.y[.z] in a tag; on 0.x a minor bump counts as major. None if no version."""
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", tag or "")
+    if not m: return None
+    ma, mi, pa = int(m[1]), int(m[2]), int(m[3] or 0)
+    if pa: return "patch"
+    return "major" if mi == 0 or ma == 0 else "minor"
+def _text(s, n=400):
+    s = re.sub(r"<[^>]+>", " ", html.unescape(s or "")); s = re.sub(r"[#*`>\[\]_]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()[:n]
+def cmd_releases():
+    """Stable releases of watchlist repos from each repo's releases.atom (no API rate limit, no token). GET only."""
+    import xml.etree.ElementTree as ET
+    wl = json.load(open(os.path.join(ROOT, "watchlist.json"))); A = "{http://www.w3.org/2005/Atom}"
+    since = NOW - timedelta(days=wl.get("window_days", 4)); rank = {"major": 0, "minor": 1, "patch": 2}
+    allow = {"major": 0, "minor": 1, "all": 2}; t0 = time.time()
+    def get(r):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"https://github.com/{r['repo']}/releases.atom", headers=UA), timeout=15) as f:
+                return r, ET.fromstring(f.read()), None
+        except Exception as e: return r, None, str(e)[:80]
+    out, failed, skipped = [], [], 0
+    jsave(P("release_items.json"), [])   # a failed run must not leave an earlier run's releases behind
+    with ThreadPoolExecutor(8) as ex:
+        for r, root, err in ex.map(get, wl["repos"]):
+            if root is None: failed.append(f"{r['repo']} ({err})"); continue
+            # The feed holds only the newest ~10 releases, so filter by tag before taking per_repo: in monorepos the
+            # package releases (@astrojs/*, @biomejs/*) would otherwise push the main package out.
+            kept = 0
+            for e in root.findall(A + "entry"):
+                if kept >= wl.get("per_repo", 5): break
+                le = e.find(A + "link"); link = le.get("href") if le is not None else None
+                tag = urllib.parse.unquote((link or "").rsplit("/tag/", 1)[-1]) if link and "/tag/" in link else ""
+                if r.get("tag") and not re.search(r["tag"], tag): continue
+                kept += 1
+                title = (e.findtext(A + "title") or tag).strip(); when = e.findtext(A + "updated") or ""
+                lvl = release_level(tag)
+                try: fresh = iso(when) >= since
+                except ValueError: fresh = False
+                if not (link and tag and fresh and lvl) or PRERELEASE.search(tag): skipped += 1; continue
+                if rank[lvl] > allow[r.get("level", "minor")]: skipped += 1; continue
+                name = r["repo"].split("/")[1]
+                out.append({"url": canon(link), "title": title if name.lower() in title.lower() else f"{name} {title}",
+                            "publisher": "github", "feed": "GitHub releases", "tier": "channel", "kind": "github", "published": when,
+                            "snippet": _text(e.findtext(A + "content")),
+                            "release": {"repo": r["repo"], "tag": tag, "level": lvl, "area": r.get("area")}})
+    jsave(P("release_items.json"), out)
+    print(f"releases: {len(out)} new stable releases from {len(wl['repos']) - len(failed)} repos ({skipped} skipped: old, pre-release or below level)"
+          f" in {time.time() - t0:.0f}s" + (f"; failed {len(failed)}: " + ", ".join(failed[:5]) if failed else ""))
+    for it in out: print(f"  {it['release']['level']:5} {it['title']}  {it['url']}")
+
 # ---------- step: candidates ----------
 def pre_score(s):
-    pubs = {p for p in s["publishers"] if p not in ("hn", "lobsters")}
+    pubs = {p for p in s["publishers"] if p not in CHANNEL_PUBS}
     pts = s["hn"]["points"] + s["lobsters"]["score"]
     return len(pubs) + (1.0 if s["primary"] else 0) + 0.6 * math.log1p(pts) / math.log(10)
 def build_stories():
-    items = jload(P("items.json"), []) + jload(P("channel_items.json"), [])
+    items = jload(P("items.json"), []) + jload(P("channel_items.json"), []) + jload(P("release_items.json"), [])
     sigcache = jload(P("signals_cache.json"), {}); stories: dict[str, dict[str, Any]] = {}
     for it in items:
         if not it.get("url"): continue
@@ -368,6 +423,8 @@ def cmd_candidates(n=100):
     def done(s): return any(d != TODAY for d in s["reported"])
     pick = [s for s in stories if not done(s)][:n]
     extra = [s for s in stories if not done(s) and s not in pick and s["tiers"] & {"channel", "t2_eng_ai"} and s["hn"]["points"] >= 150][:30]
+    # watchlist releases (0013) always reach the classifier: they are primary sources in areas with few newsletters
+    extra += [s for s in stories if not done(s) and s not in pick and s not in extra and any(x.get("kind") == "github" for x in s["sources"])][:20]
     def slim(s):
         return {"id": s["id"], "url": s["url"], "titles": s["titles"][:3], "snippets": s["snippets"][:2], "pre": s["pre"],
                 "publishers": sorted(s["publishers"]), "tiers": sorted(s["tiers"]), "primary": s["primary"],
@@ -438,7 +495,7 @@ def cmd_finalize():
     sugg = {x["origin_key"]: x for x in jload(P("source_suggestions.json"), {}).get("suggestions", [])}
     for root, ids in groups.items():
         meta = llm[root]; cs = [cands[i] for i in ids]
-        pubs = {p for c in cs for p in c["publishers"] if p not in ("hn", "lobsters")}
+        pubs = {p for c in cs for p in c["publishers"] if p not in CHANNEL_PUBS}
         area = meta.get("area", "other")
         f = {"independent_publishers": len(pubs), "primary": int(any(c["primary"] for c in cs)), "impact": float(meta.get("impact", 0)),
              "hn_points": max(c["hn"]["points"] for c in cs), "lobsters": max(c["lobsters"] for c in cs), "area": area,
@@ -757,7 +814,7 @@ def cmd_notes_push(name="demo-ideas", src=""):
 if __name__ == "__main__":
     c = sys.argv[1] if len(sys.argv) > 1 else ""
     a = sys.argv[2:]
-    steps = {"fetch": cmd_fetch, "extract": cmd_extract, "signals": cmd_signals, "candidates": cmd_candidates,
+    steps = {"fetch": cmd_fetch, "extract": cmd_extract, "signals": cmd_signals, "releases": cmd_releases, "candidates": cmd_candidates,
              "finalize": cmd_finalize, "interests": cmd_interests}
     if c in steps: steps[c]()
     elif c == "sync-votes": cmd_sync_votes(a[0])

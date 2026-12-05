@@ -23,6 +23,8 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 3a. **Source suggestions** (0011): `python3 sources.py suggest`. Liked or opened stories whose site no live source
    covers get a feed lookup. New ones are printed for the report. It never subscribes. If it fails, report it and continue.
 4. **Signals**: `python3 pipeline.py signals`
+4a. **Releases** (0013): `python3 pipeline.py releases` (stable releases of the `watchlist.json` repos from GitHub).
+   If it fails, report it and continue.
 5. **Candidates**: `python3 pipeline.py candidates`, then print `data/runs/D/candidates.json` compactly
    (id, pre, primary, hn points, publishers, first title, url, first snippet).
 6. **Classify**: write `data/runs/D/llm.json` with an entry for **every** candidate id:

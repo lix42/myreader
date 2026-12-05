@@ -27,9 +27,9 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 
 | Path | What |
 | --- | --- |
-| `pipeline.py` | The pipeline: `fetch`, `extract`, `signals`, `candidates`, `finalize`, `sync-votes`, `interests`, `db-import`, `db-seed` |
+| `pipeline.py` | The pipeline: `fetch`, `extract`, `signals`, `releases`, `candidates`, `finalize`, `sync-votes`, `interests`, `db-import`, `db-seed` |
 | `feedbin_fetch.py` | Read-only Feedbin v2 client (GET only); also used for one-off exploration pulls |
-| `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status`, `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
+| `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status` (`status prune` lists unsubscribe candidates, 0013), `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
 | `.claude/skills/follow-source/` | Skill: follow an RSS feed or newsletter Li names, end to end |
 | `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds into D1. Not deployed yet |
 | `selffetch.py` | Read-only views of the fetcher's D1 tables: `status`, `compare` (vs Feedbin) |
@@ -39,11 +39,12 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `analyze.py` | Exploratory stats over `cache/` |
 | `tiers.json` | Source tiers (t1 frontend, t2 eng/AI, t3 keyword-gated, ignore) and the t3 keyword gate |
 | `signals.json` | Publisher groups, primary-source domains, link filters, thresholds, source-registry settings |
+| `watchlist.json` | GitHub repos whose stable releases become channel items (0013) |
 | `interests.json` | Stated interests (`-1` mute … `+1` strong), edited by hand |
 | `RUNBOOK.md` | What the scheduled run does, step by step |
 | `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
 | `page/` | Digest page source and its data contract with the pipeline (0010) |
-| `docs/decisions/` | Decision records (0001–0012) |
+| `docs/decisions/` | Decision records (0001–0013) |
 | `docs/findings/` | Dated write-ups from exploration |
 | `docs/TASKS.md`, `docs/tasks/` | To-dos, kept with the `tasks` CLI (`TASKS.md` is generated) |
 | `tests/` | Python unit tests (pytest); config in `pyproject.toml`, tool pins in `requirements-dev.txt` |
@@ -61,6 +62,7 @@ python3 sources.py sync            # Feedbin subscriptions -> source registry (D
 python3 pipeline.py extract        # repeat while it says "re-run extract"
 python3 sources.py suggest         # feeds for liked stories' sites we don't follow
 python3 pipeline.py signals
+python3 pipeline.py releases      # GitHub releases watchlist (0013)
 python3 pipeline.py candidates     # → data/runs/<date>/candidates.json
 # write data/runs/<date>/llm.json (classification; see RUNBOOK step 6)
 python3 pipeline.py finalize       # → data/runs/<date>/digest.json

@@ -7,7 +7,7 @@ data/sources.json and data/source_suggestions.json are local copies that extract
                        activity check (Feedbin per-feed entries) for sources not checked for a week. After `fetch`.
   suggest              liked/opened stories whose origin no source covers -> feed discovery -> source_suggestions.
                        After `extract` and `sync-votes`. Never subscribes.
-  status [LIST]        registry summary. LIST: active|slow|dormant|dead|unchecked|pending|unsubscribed|dupes|suggestions
+  status [LIST]        registry summary. LIST: active|slow|dormant|dead|unchecked|pending|unsubscribed|dupes|suggestions|prune
   lookup URL           read-only: is this site/post/feed tracked? If not, the feeds found for it, validated
   add FEED_URL --tier T [--note TEXT] [--force]
                        subscribe in Feedbin and register it (`--force`: our own fetch of the feed failed)
@@ -414,7 +414,26 @@ def cmd_status(what=""):
     if live:
         per_week = sum(min(7 / max(r["cadence_days"], 0.1), 50) for r in live if r["status"] == "active")
         print(f"  active feeds post about {per_week:.0f} entries/week in total")
-    if what == "dupes":
+    if what == "prune":
+        # Candidates to unsubscribe, for Li to review (0013). Read-only: unsubscribing is not built and needs Li's go-ahead.
+        ign = set(pl.TIERS.get("ignore", []))
+        subs = [r for r in rows if r["status"] != "unsubscribed"]; groups: dict[tuple[str, Any], list[dict[str, Any]]] = {}
+        # same title AND same origin: generic titles ("Blog", "News") on different sites are not duplicates
+        for r in subs: groups.setdefault((_title_key(r["title"]), r.get("origin_key")), []).append(r)
+        why: dict[Any, str] = {}
+        for r in subs:
+            if r["status"] == "dead": why[r["source_id"]] = "dead: last entry " + ((r.get("last_entry_at") or "never")[:10])
+            elif r["title"] in ign: why[r["source_id"]] = "tier ignore"
+        for rs in groups.values():
+            if len(rs) < 2: continue
+            keep = max(rs, key=lambda r: r.get("last_entry_at") or "")
+            for r in rs:
+                if r is not keep: why.setdefault(r["source_id"], f"duplicate of {keep['kind']} {keep['feed_url']}")
+        out = sorted((r for r in subs if r["source_id"] in why), key=lambda r: (why[r["source_id"]].split(":")[0], r.get("last_entry_at") or ""))
+        print(f"  {len(out)} prune candidates")
+        for r in out:
+            print(f"  {r['source_id']}\t{r['kind']}\t{r['title']}\t{r['feed_url']}\t{why[r['source_id']]}")
+    elif what == "dupes":
         g: dict[str, Any] = {}
         for r in rows:
             if r["status"] != "unsubscribed": g.setdefault(_title_key(r["title"]), []).append(r)
