@@ -7,3 +7,5 @@ data/
 # python
 __pycache__/
 *.pyc
+# per-machine tool caches
+.claude/*.local.json

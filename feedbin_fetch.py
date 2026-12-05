@@ -95,7 +95,7 @@ def by_ids(idfile, outname):
     if os.path.exists(p):
         have = {json.loads(l)["id"] for l in open(p)}
     want = [i for i in ids if i not in have]
-    out = []
+    out: list[dict] = []
     for i in range(0, len(want), 100):
         data, _, _ = get("/entries.json?ids=" + ",".join(map(str, want[i:i+100])))
         out.extend(data or [])

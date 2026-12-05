@@ -36,6 +36,8 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 - **Config over code**: tiers, publishers, thresholds and interests live in the JSON files. Tune those first.
 - **`interests.json` is Li's.** Only change stated interests when Li states them. Learned interests go to
   `data/interests_learned.json`.
+- **Tests**: run `mypy` and `pytest` (and `npm run typecheck && npm test` in `fetcher/`) before pushing; CI runs
+  them on every PR. New pure logic gets a test in `tests/`. Tests must not reach the network or any account.
 - **Pipeline steps are resumable and idempotent per run date.** `finalize` can be re-run for the same day. Each
   shell step must fit one short call (about 150 s).
 - **Scoring is deterministic in `pipeline.py`.** The LLM step only supplies features (area, impact, tags,
