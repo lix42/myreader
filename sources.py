@@ -417,7 +417,8 @@ def cmd_status(what=""):
         # Candidates to unsubscribe, for Li to review (0013). Read-only: unsubscribing is not built and needs Li's go-ahead.
         ign = set(pl.TIERS.get("ignore", []))
         live = [r for r in rows if r["status"] != "unsubscribed"]; groups = {}
-        for r in live: groups.setdefault(_title_key(r["title"]), []).append(r)
+        # same title AND same origin: generic titles ("Blog", "News") on different sites are not duplicates
+        for r in live: groups.setdefault((_title_key(r["title"]), r.get("origin_key")), []).append(r)
         why = {}
         for r in live:
             if r["status"] == "dead": why[r["source_id"]] = "dead: last entry " + ((r.get("last_entry_at") or "never")[:10])

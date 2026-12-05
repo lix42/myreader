@@ -355,18 +355,24 @@ def cmd_releases():
                 return r, ET.fromstring(f.read()), None
         except Exception as e: return r, None, str(e)[:80]
     out, failed, skipped = [], [], 0
+    jsave(P("release_items.json"), [])   # a failed run must not leave an earlier run's releases behind
     with ThreadPoolExecutor(8) as ex:
         for r, root, err in ex.map(get, wl["repos"]):
             if root is None: failed.append(f"{r['repo']} ({err})"); continue
-            for e in root.findall(A + "entry")[:wl.get("per_repo", 5)]:
+            # The feed holds only the newest ~10 releases, so filter by tag before taking per_repo: in monorepos the
+            # package releases (@astrojs/*, @biomejs/*) would otherwise push the main package out.
+            kept = 0
+            for e in root.findall(A + "entry"):
+                if kept >= wl.get("per_repo", 5): break
                 le = e.find(A + "link"); link = le.get("href") if le is not None else None
                 tag = urllib.parse.unquote((link or "").rsplit("/tag/", 1)[-1]) if link and "/tag/" in link else ""
+                if r.get("tag") and not re.search(r["tag"], tag): continue
+                kept += 1
                 title = (e.findtext(A + "title") or tag).strip(); when = e.findtext(A + "updated") or ""
                 lvl = release_level(tag)
                 try: fresh = iso(when) >= since
                 except ValueError: fresh = False
                 if not (link and tag and fresh and lvl) or PRERELEASE.search(tag): skipped += 1; continue
-                if r.get("tag") and not re.search(r["tag"], tag): skipped += 1; continue
                 if rank[lvl] > allow[r.get("level", "minor")]: skipped += 1; continue
                 name = r["repo"].split("/")[1]
                 out.append({"url": canon(link), "title": title if name.lower() in title.lower() else f"{name} {title}",

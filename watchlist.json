@@ -2,7 +2,6 @@
  "_note": "GitHub releases watchlist (docs/decisions/0013). `pipeline.py releases` reads the newest entries of each repo's releases.atom (GET only, no token, no API rate limit) and adds the stable ones as channel items. level: major = x.0.0 only, minor = x.y.0 and up (default), all = every stable release. tag: optional regex a tag must match (monorepos tag many packages). area is a hint for the classifier, not a score input. First version 2026-12-04: the repo picks and levels are guesses to tune from the digests.",
  "window_days": 4,
  "per_repo": 5,
- "budget_s": 60,
  "repos": [
   {"repo": "facebook/react", "area": "frontend"},
   {"repo": "vercel/next.js", "area": "frontend"},
