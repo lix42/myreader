@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json, collections, re, os
 from datetime import datetime, timezone
+from typing import Any
 C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 L = lambda n: json.load(open(os.path.join(C, n)))
 subs = L("subscriptions.json"); tg = L("taggings.json")
@@ -14,7 +15,7 @@ sub_by_feed = {s["feed_id"]: s for s in subs}
 tags = collections.defaultdict(list)
 for t in tg: tags[t["feed_id"]].append(t["name"])
 def is_nl(e): return "newsletters.feedbinusercontent.com" in (e.get("url") or "")
-per = collections.defaultdict(lambda: {"n": 0, "read": 0, "star": 0, "nl": 0, "last": ""})
+per: collections.defaultdict[Any, dict[str, Any]] = collections.defaultdict(lambda: {"n": 0, "read": 0, "star": 0, "nl": 0, "last": ""})
 for e in ents.values():
     p = per[e["feed_id"]]; p["n"] += 1; p["read"] += e["id"] not in unread; p["star"] += e["id"] in starred
     p["nl"] += is_nl(e); p["last"] = max(p["last"], e["published"] or e["created_at"])

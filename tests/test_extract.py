@@ -1,0 +1,84 @@
+import base64
+
+import pipeline as pl
+
+
+def _b64url(s):
+    return base64.urlsafe_b64encode(s.encode()).decode().rstrip("=")
+
+
+def test_b64_handles_urlsafe_and_missing_padding():
+    assert pl.b64(_b64url("https://example.com/a?b=c")) == "https://example.com/a?b=c"
+    assert pl.b64("not base64 !!") == ""
+
+
+def test_decode_tracker_tldr():
+    u = "https://tracking.tldrnewsletter.com/CL0/https:%2F%2Fexample.com%2Fpost%3Fa=1/1/0100abc/xyz"
+    assert pl.decode_tracker(u) == "https://example.com/post?a=1"
+
+
+def test_decode_tracker_kit():
+    u = "https://abc.click.kit-mail.com/xyz/" + _b64url("https://example.com/kit-post")
+    assert pl.decode_tracker(u) == "https://example.com/kit-post"
+
+
+def test_decode_tracker_buttondown():
+    u = "https://buttondown.com/c/" + _b64url("token https://example.com/bd-post more")
+    assert pl.decode_tracker(u) == "https://example.com/bd-post"
+
+
+def test_decode_tracker_unknown_host():
+    assert pl.decode_tracker("https://example.com/c/aGVsbG8") is None
+
+
+def test_link_blocks_pairs_links_with_their_block_text():
+    p = pl.LinkBlocks()
+    p.feed("""
+      <style>a { color: red }</style>
+      <table><tr><td>
+        <p><a href="https://example.com/a">React 20 ships</a> with a new compiler.</p>
+        <li>Read <a href="https://example.com/b">the RFC</a> and <a href="https://example.com/c">the post</a></li>
+      </td></tr></table>
+    """)
+    by_href = {h: (a, t) for h, a, t in p.out}
+    assert by_href["https://example.com/a"] == ("React 20 ships", "React 20 ships with a new compiler.")
+    assert by_href["https://example.com/b"] == ("the RFC", "Read the RFC and the post")
+    assert by_href["https://example.com/c"][0] == "the post"
+    assert all("color" not in t for _, _, t in p.out)  # <style> text is dropped
+
+
+def test_entry_items_rss_post(registry, monkeypatch):
+    monkeypatch.setitem(pl.TIERS, "t1_frontend", ["Some Blog"])
+    e = {"id": 1, "feed_id": 9, "url": "https://www.example.com/post/?utm_source=rss", "title": " A post ",
+         "summary": "<p>Hello &amp; <b>welcome</b></p>", "published": "2026-12-01T00:00:00Z", "created_at": "2026-12-02T00:00:00Z"}
+    items, pending = pl.entry_items(e, "Some Blog")
+    assert pending == []
+    [it] = items
+    assert it["url"] == "https://example.com/post"
+    assert it["title"] == "A post"
+    assert it["snippet"] == "Hello & welcome"
+    assert it["tier"] == "t1_frontend" and it["kind"] == "post"
+    assert it["published"] == "2026-12-01T00:00:00Z"
+
+
+def test_entry_items_ignored_feed(registry, monkeypatch):
+    monkeypatch.setitem(pl.TIERS, "ignore", ["Noise"])
+    e = {"id": 1, "url": "https://example.com/x", "created_at": "2026-12-01T00:00:00Z"}
+    assert pl.entry_items(e, "Noise") == ([], [])
+
+
+def test_entry_items_newsletter_links(registry, sig_cfg):
+    content = """
+      <p><a href="https://example.com/long-read">A long read about the web platform in 2026</a></p>
+      <p><a href="https://frontendfoc.us/link/1/web">Short</a> Container queries land everywhere today</p>
+      <p><a href="https://example.com/unsubscribe">Unsubscribe</a></p>
+      <p><a href="https://example.com/long-read">A long read about the web platform in 2026</a></p>
+    """
+    e = {"id": 2, "feed_id": 3, "url": "https://newsletters.feedbinusercontent.com/abc", "title": "Issue 1",
+         "content": content, "created_at": "2026-12-01T00:00:00Z"}
+    items, pending = pl.entry_items(e, "Some Newsletter")
+    assert [i["raw"] for i in items] == ["https://example.com/long-read", "https://frontendfoc.us/link/1/web"]
+    assert items[0]["title"] == "A long read about the web platform in 2026"
+    assert items[1]["title"] == "Short Container queries land everywhere today"  # short anchor: block text
+    assert all(i["kind"] == "newsletter_link" and i["newsletter"] == "Issue 1" for i in items)
+    assert pending == ["https://frontendfoc.us/link/1/web"]

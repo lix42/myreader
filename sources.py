@@ -23,6 +23,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
+from typing import Any
 
 import pipeline as pl
 from pipeline import P, jload, jsave, jl_read, canon, origin_key, is_social, SRC, _in
@@ -293,7 +294,7 @@ def cmd_sync():
             and r.get("feedbin_subscription_id") and r["status"] != "unsubscribed"]
     for r in gone: r["status"] = "unsubscribed"; r["removed_at"] = TODAY
     # newest entry per feed from this run's window (free: fetch already has it)
-    newest = {}
+    newest: dict[str, Any] = {}
     for e in jl_read(P("entries.jsonl")):
         p = e.get("published") or e.get("created_at")
         if p and (e["feed_id"] not in newest or p > newest[e["feed_id"]]): newest[e["feed_id"]] = p
@@ -332,7 +333,7 @@ def cmd_sync():
     print("  " + summary_line(allrows))
 
 def summary_line(rows):
-    c = {}
+    c: dict[str, int] = {}
     for r in rows: c[r["status"]] = c.get(r["status"], 0) + 1
     return "status: " + ", ".join(f"{k} {c[k]}" for k in ("active", "slow", "dormant", "dead", "unchecked", "pending", "unsubscribed") if c.get(k))
 
@@ -349,12 +350,12 @@ def cmd_suggest():
             if k and not is_social(k): r["origin_key"] = k
     learned = [r for r in rows if before_src[r["source_id"]] != r]
     if learned: save_sources(learned, cs)
-    origins = {}
+    origins: dict[str, Any] = {}
     for r in rows:
         if r.get("origin_key") and r["status"] != "unsubscribed": origins.setdefault(r["origin_key"], []).append(r)
     # feedback signal per origin
     idx = {r["story_id"]: r for r in jl_read(P("stories.jsonl"))}
-    sig = {}
+    sig: dict[str, Any] = {}
     for sid, v in pl.story_labels().items():
         r = idx.get(sid)
         if not r or not r.get("url"): continue
@@ -405,7 +406,7 @@ def cmd_suggest():
 def cmd_status(what=""):
     cs = _cs(); rows = load_sources(cs)
     print(summary_line(rows))
-    by_kind = {}
+    by_kind: dict[str, Any] = {}
     for r in rows:
         if r["status"] != "unsubscribed": by_kind.setdefault(r["kind"], {}).setdefault(r["status"], 0); by_kind[r["kind"]][r["status"]] += 1
     for k, c in sorted(by_kind.items()): print(f"  {k}: " + ", ".join(f"{s} {n}" for s, n in sorted(c.items())))
@@ -414,7 +415,7 @@ def cmd_status(what=""):
         per_week = sum(min(7 / max(r["cadence_days"], 0.1), 50) for r in live if r["status"] == "active")
         print(f"  active feeds post about {per_week:.0f} entries/week in total")
     if what == "dupes":
-        g = {}
+        g: dict[str, Any] = {}
         for r in rows:
             if r["status"] != "unsubscribed": g.setdefault(_title_key(r["title"]), []).append(r)
         for k, rs in sorted(g.items()):

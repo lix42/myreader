@@ -1,0 +1,148 @@
+from datetime import timedelta
+
+import pytest
+
+import sources as so
+
+
+def test_to_dt_formats():
+    assert so.to_dt("2026-12-01T12:00:00Z").isoformat() == "2026-12-01T12:00:00+00:00"
+    assert so.to_dt("2026-12-01T12:00:00").tzinfo is not None  # naive -> UTC
+    assert so.to_dt("Tue, 01 Dec 2026 12:00:00 GMT").isoformat() == "2026-12-01T12:00:00+00:00"
+    assert so.to_dt("") is None and so.to_dt(None) is None and so.to_dt("not a date") is None
+
+
+def test_days_ago(now):
+    assert so.days_ago((now - timedelta(days=2)).isoformat()) == pytest.approx(2)
+    assert so.days_ago(None) is None
+    assert so.age_or_never(None) == float("inf")
+
+
+@pytest.mark.parametrize("url, want", [
+    ("https://www.example.com/feed/", "example.com/feed"),
+    ("http://Example.com/feed", "example.com/feed"),
+    ("https://example.com/", "example.com"),
+    ("http://substack.com?" + "a" * 40, "substack.com?" + "a" * 40),
+    ("", ""),
+    (None, ""),
+])
+def test_norm_feed(url, want):
+    assert so.norm_feed(url) == want
+
+
+def test_new_id_avoids_taken_ids():
+    a = so.new_id("seed", set())
+    assert a.startswith("s_") and len(a) == 12
+    assert so.new_id("seed", set()) == a
+    assert so.new_id("seed", {a}) not in {a}
+
+
+def test_activity(now):
+    dates = [(now - timedelta(days=d)).isoformat() for d in (1, 3, 5, 200, 400)] + [None, "garbage",
+             (now + timedelta(days=5)).isoformat()]  # future-dated entries are ignored
+    last, cadence, n90 = so.activity(dates)
+    assert last == (now - timedelta(days=1)).isoformat(timespec="seconds")
+    assert cadence == 2.0  # median gap within the last year: [2, 2, 195]
+    assert n90 == 3
+    assert so.activity([]) == (None, None, 0)
+
+
+@pytest.mark.parametrize("age, current, want", [
+    (10, None, "active"), (100, "active", "slow"), (400, None, "dormant"), (1000, None, "dead"),
+    (10, "pending", "pending"), (10, "unsubscribed", "unsubscribed"),
+    (None, "dead", "dead"), (None, "active", "unchecked"),
+])
+def test_status_of(now, src_cfg, age, current, want):
+    last = None if age is None else (now - timedelta(days=age)).isoformat()
+    assert so.status_of(last, current) == want
+
+
+RSS = b"""<?xml version="1.0"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
+  <title>Blog</title><atom:link href="https://b.example/feed" rel="self"/><link>https://b.example/</link>
+  <item><title>One</title><link>https://b.example/1</link><pubDate>Tue, 01 Dec 2026 12:00:00 GMT</pubDate></item>
+  <item><title>Two</title><link>https://b.example/2</link></item>
+</channel></rss>"""
+
+RDF = b"""<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel><title>RDF Blog</title><link>https://r.example/</link></channel>
+  <item><title>A</title><link>https://r.example/a</link><dc:date>2026-12-01T00:00:00Z</dc:date></item>
+</rdf:RDF>"""
+
+ATOM = b"""<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom Blog</title><link rel="self" href="https://a.example/atom.xml"/><link href="https://a.example/"/>
+  <entry><title>E1</title><link rel="alternate" href="https://a.example/e1"/><updated>2026-11-30T00:00:00Z</updated></entry>
+</feed>"""
+
+JSONFEED = b"""{"version": "https://jsonfeed.org/version/1.1", "title": "JSON Blog", "home_page_url": "https://j.example/",
+  "items": [{"title": "J1", "url": "https://j.example/1", "date_published": "2026-12-01T00:00:00Z"}]}"""
+
+
+def test_parse_feed_rss():
+    f = so.parse_feed(RSS)
+    assert (f["format"], f["title"], f["site_url"]) == ("rss", "Blog", "https://b.example/")  # skips empty atom:link
+    assert f["items"] == [{"title": "One", "url": "https://b.example/1", "published": "Tue, 01 Dec 2026 12:00:00 GMT"},
+                          {"title": "Two", "url": "https://b.example/2", "published": None}]
+
+
+def test_parse_feed_rdf():
+    f = so.parse_feed(RDF)
+    assert f["format"] == "rss" and f["title"] == "RDF Blog"
+    assert f["items"] == [{"title": "A", "url": "https://r.example/a", "published": "2026-12-01T00:00:00Z"}]
+
+
+def test_parse_feed_atom():
+    f = so.parse_feed(ATOM)
+    assert (f["format"], f["title"], f["site_url"]) == ("atom", "Atom Blog", "https://a.example/")
+    assert f["items"] == [{"title": "E1", "url": "https://a.example/e1", "published": "2026-11-30T00:00:00Z"}]
+
+
+def test_parse_feed_json():
+    f = so.parse_feed(JSONFEED)
+    assert (f["format"], f["title"], f["site_url"]) == ("json", "JSON Blog", "https://j.example/")
+    assert f["items"][0]["url"] == "https://j.example/1"
+
+
+@pytest.mark.parametrize("body", [b"", b"<html><body>hi</body></html>", b"<rss><broken", b'{"title": "not a feed"}',
+                                  b"{broken", b"plain text"])
+def test_parse_feed_rejects_non_feeds(body):
+    assert so.parse_feed(body) is None
+
+
+@pytest.mark.parametrize("url, want", [
+    ("https://github.com/vitejs/vite/pull/1", "https://github.com/vitejs/vite/releases.atom"),
+    ("https://medium.com/@someone/post", "https://medium.com/feed/@someone"),
+    ("https://dev.to/someone/post", "https://dev.to/feed/someone"),
+    ("https://someone.substack.com/p/x", "https://someone.substack.com/feed"),
+    ("https://example.com/post", None),
+])
+def test_platform_feed(src_cfg, url, want):
+    assert so.platform_feed(url) == want
+
+
+def test_tracked_matches(src_cfg):
+    rows = [
+        {"source_id": "s_1", "title": "Blog", "kind": "rss", "status": "active", "feed_url": "https://www.b.example/feed/",
+         "origin_key": "b.example"},
+        {"source_id": "s_2", "title": "Other", "kind": "rss", "status": "active", "feed_url": "https://o.example/rss",
+         "origin_key": "o.example"},
+    ]
+    subs = [{"title": "New", "feed_url": "https://n.example/feed"}]
+    by_feed = so.tracked_matches("http://b.example/feed", rows, subs)
+    assert [(m["source_id"], m["match"]) for m in by_feed] == [("s_1", "feed")]
+    by_origin = so.tracked_matches("https://o.example/2026/a-post", rows, subs)
+    assert [(m["source_id"], m["match"]) for m in by_origin] == [("s_2", "origin")]
+    only_feedbin = so.tracked_matches("https://n.example/feed/", rows, subs)
+    assert only_feedbin == [{"title": "New", "feed_url": "https://n.example/feed",
+                             "match": "feedbin (not yet in the registry: run sync)"}]
+
+
+def test_describe_sub(src_cfg):
+    rss = so.describe_sub({"id": 1, "feed_id": 2, "title": "Blog", "feed_url": "https://feeds.feedburner.com/blog",
+                           "site_url": "https://www.blog.example/"})
+    assert (rss["kind"], rss["origin_key"], rss["feedbin_feed_id"]) == ("rss", "blog.example", 2)
+    nl = so.describe_sub({"id": 3, "feed_id": 4, "title": "Letter", "feed_url": "http://substack.com?" + "0" * 40,
+                          "site_url": "https://substack.com"})
+    assert (nl["kind"], nl["origin_key"]) == ("newsletter", None)  # a shared mail host names no author
