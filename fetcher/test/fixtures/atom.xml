@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">Josh's Blog</title>
+  <link href="https://example.dev/" rel="alternate"/>
+  <link href="https://example.dev/atom.xml" rel="self"/>
+  <author><name>Josh</name></author>
+  <id>urn:uuid:feed</id>
+  <updated>2026-12-03T10:00:00Z</updated>
+  <entry>
+    <title type="html">Signals &lt;em&gt;in&lt;/em&gt; the platform</title>
+    <link rel="replies" href="https://example.dev/posts/signals#comments"/>
+    <link rel="alternate" href="/posts/signals"/>
+    <id>tag:example.dev,2026:signals</id>
+    <published>2026-12-03T09:00:00-08:00</published>
+    <updated>2026-12-03T10:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>TC39 signals reach <strong>stage 2</strong>.</p></div></content>
+  </entry>
+  <entry>
+    <title>No date</title>
+    <link href="https://example.dev/posts/undated"/>
+    <id>tag:example.dev,2026:undated</id>
+    <summary>Short summary.</summary>
+  </entry>
+</feed>

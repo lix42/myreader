@@ -211,6 +211,7 @@
   "other_area_min": 2.0,
   "other_area_max": 12,
   "max_total": 25,
+  "tail_max": 150,
   "hn_min_points_channel": 200,
   "t3_ext_points": 100
  },
@@ -296,5 +297,35 @@
    "curatedmail.co",
    "getrevue.co"
   ]
+ },
+ "fetcher": {
+  "_note": "Self-hosted fetcher (docs/decisions/0012), read by fetcher/ at build time. Hours between polls by registry status; active feeds poll at active_cadence_fraction of their posting gap, clamped to active_min..active_max. Guesses, to tune from feed_state.",
+  "kinds": [
+   "rss"
+  ],
+  "statuses": [
+   "active",
+   "slow",
+   "dormant",
+   "dead",
+   "unchecked"
+  ],
+  "interval_hours": {
+   "active_min": 1,
+   "active_max": 12,
+   "active_unknown": 3,
+   "slow": 12,
+   "dormant": 72,
+   "dead": 168,
+   "unchecked": 6
+  },
+  "active_cadence_fraction": 0.25,
+  "max_backoff_hours": 168,
+  "batch": 40,
+  "concurrency": 6,
+  "timeout_s": 15,
+  "max_bytes": 4000000,
+  "retention_days": 30,
+  "snippet_chars": 300
  }
 }

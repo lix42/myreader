@@ -51,7 +51,8 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
    under "Backlog" in the existing format (feature, source link + digest date + story id, why, demo angle,
    `Status: idea`). Facts from the title/snippet only. Skip anything already listed (match by URL). Also add any story
    Li calls out for the demo project. Then `python3 pipeline.py notes-push`.
-   (The digest now also carries `via`/`origin` per card and `source_suggestions`; publish it exactly as printed.)
+   (The digest now also carries `via`/`origin` per card, `source_suggestions` and the `tail` (0012); publish it exactly
+   as printed. The tail makes the document about 30–45 KB larger; `thresholds.tail_max` caps it.)
 8. **Publish**: `db_get` `digests/D` (for ifVersion if it exists), then `db_write` op `set` at `digests/D` with the digest
    JSON as the document. Copy it exactly as printed.
 9. **Commit**: no commit is needed for data (state is in D1, notes in R2, `data/` is gitignored). Only commit if you

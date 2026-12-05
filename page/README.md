@@ -29,12 +29,17 @@ via, origin}` (0011): `via` = `[{name, kind: rss | newsletter | hn | lobsters | 
 `origin` = `{key, status: followed | new | silent | pending, social, feed?}` or null. Digests before 2026-12-02 have
 neither, and the page falls back to `sources`. A digest may carry `source_suggestions`:
 `[{origin_key, kind, title, feed_url, site_url, first_suggested, liked: [title]}]`.
+Newer digests also carry `tail` (0012): the rest of the run, capped at `thresholds.tail_max`, as
+`[{id, title, url, published, via, hn, area?, impact_type?, score?, tags?, summary?}]` (the optional fields only on
+stories Claude classified). `stats.tail` and `stats.tail_total` count it before and after the cap. Opens and votes on
+tail stories use the same `events` and `votes` docs; seen is not recorded for them.
 Seen means at least 60% of the story was on screen for 1.5 s. Opens are link clicks or `o`.
 
 Access rule: everyone with access reads, only the owner writes (`{"db": {"rules": [{"path": "", "read": "view", "write": "owner"}]}}`).
 
 ## Features
 
-Channel badges (RSS / NL / HN) and a "not followed" / "feed silent" marker per story, a "Sources to consider"
-list at the end. Date picker with previous/next, jump to the newest digest when the page regains focus, keyboard shortcuts
+Channel badges (RSS / NL / HN) and a "not followed" / "feed silent" marker per story, an "Everything else"
+section with the rest of the run (filter box, area chips, rank/newest sort, paged 60 at a time; `/` focuses the filter),
+and a "Sources to consider" list at the end. Date picker with previous/next, jump to the newest digest when the page regains focus, keyboard shortcuts
 (`j`/`k` move, `h` or `s` like, `l` dislike, `o` or `v` open), vote toggles, opened stories dimmed, light and dark themes.
