@@ -46,6 +46,9 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `page/` | Digest page source and its data contract with the pipeline (0010) |
 | `docs/decisions/` | Decision records (0001–0013) |
 | `docs/findings/` | Dated write-ups from exploration |
+| `docs/TASKS.md`, `docs/tasks/` | To-dos, kept with the `tasks` CLI (`TASKS.md` is generated) |
+| `tests/` | Python unit tests (pytest); config in `pyproject.toml`, tool pins in `requirements-dev.txt` |
+| `.github/workflows/ci.yml` | CI: mypy + pytest, and the fetcher's `tsc` + vitest, on PRs and pushes to `main` |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
 | `feedbin.env`, `cloudflare.env` *(gitignored)* | Local-run credentials (or env vars, see below). Cloud runs use environment network secrets |
@@ -68,6 +71,19 @@ python3 pipeline.py state-push     # save changed state rows to D1 (and notes-pu
 
 Requires Python 3.10+, stdlib only. Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys; `CLOUDFLARE_API_TOKEN` or `cloudflare.env` for D1/R2 (cloud runs get both from environment network secrets)
 (mode 600). Environment variables win.
+
+## Tests and CI
+
+```
+pip install -r requirements-dev.txt   # pytest and mypy; the pipeline itself stays stdlib-only
+mypy                                  # type check (settings in pyproject.toml)
+pytest                                # unit tests in tests/
+cd fetcher && npm ci && npm run typecheck && npm test
+```
+
+Tests never touch the network, Feedbin, D1 or R2, and don't read `data/`. Config-dependent tests patch the values
+they need (see `tests/conftest.py`), so retuning `signals.json` or `tiers.json` doesn't break them. GitHub Actions
+runs all of the above on every pull request and on pushes to `main`, on Python 3.10 and 3.13.
 
 ## Sources
 

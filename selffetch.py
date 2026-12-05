@@ -9,6 +9,7 @@ It never writes to D1 and never fetches feeds itself.
 """
 import json, statistics, sys
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from pipeline import P, jload, jl_read, canon, iso
 
@@ -47,20 +48,20 @@ def compare(feedbin_entries, sources, items, since):
     -> {sources, feedbin, matched, only_self, lead_hours: [...], worst: [(title, matched, total)]}"""
     by_feed = {s["feedbin_feed_id"]: s for s in sources if s.get("feedbin_feed_id") and s.get("kind") == "rss"}
     polled = {it["source_id"] for it in items}
-    fb = {}  # source_id -> {canon url: created_at}
+    fb: dict[str, dict[str, str]] = {}  # source_id -> {canon url: created_at}
     for e in feedbin_entries:
         s = by_feed.get(e.get("feed_id"))
         if not s or s["source_id"] not in polled: continue  # only feeds both sides read
         if (e.get("published") or e["created_at"]) < since: continue
         u = canon(e.get("url") or "")
         if u: fb.setdefault(s["source_id"], {})[u] = e["created_at"]
-    mine = {}
+    mine: dict[str, dict[str, Any]] = {}
     for it in items:
         if (it.get("published") or it["first_seen_at"]) < since: continue
         u = canon(it.get("url") or "")
         if u: mine.setdefault(it["source_id"], {})[u] = it
     title = {s["source_id"]: s.get("title") for s in sources}
-    out = {"sources": len(fb), "feedbin": 0, "matched": 0, "only_self": 0, "lead_hours": [], "worst": []}
+    out: dict[str, Any] = {"sources": len(fb), "feedbin": 0, "matched": 0, "only_self": 0, "lead_hours": [], "worst": []}
     for sid in set(fb) | set(mine):
         f, m = fb.get(sid, {}), mine.get(sid, {})
         hit = set(f) & set(m)

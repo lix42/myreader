@@ -25,6 +25,7 @@ import base64, hashlib, html, json, math, os, re, shutil, sys, time, urllib.pars
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
+from typing import Any
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data"); os.makedirs(DATA, exist_ok=True)
@@ -391,7 +392,7 @@ def pre_score(s):
     return len(pubs) + (1.0 if s["primary"] else 0) + 0.6 * math.log1p(pts) / math.log(10)
 def build_stories():
     items = jload(P("items.json"), []) + jload(P("channel_items.json"), []) + jload(P("release_items.json"), [])
-    sigcache = jload(P("signals_cache.json"), {}); stories = {}
+    sigcache = jload(P("signals_cache.json"), {}); stories: dict[str, dict[str, Any]] = {}
     for it in items:
         if not it.get("url"): continue
         s = stories.setdefault(it["url"], {"id": sid(it["url"]), "url": it["url"], "titles": [], "sources": [], "publishers": set(),
@@ -477,7 +478,7 @@ def cmd_finalize():
     llm = jload(os.path.join(run, "llm.json"), None)
     if llm is None: sys.exit("missing llm.json")
     # merge stories Claude marked as the same entity
-    groups = {}
+    groups: dict[str, Any] = {}
     for i, v in llm.items():
         if i not in cands: continue
         root = v.get("merge_into") if v.get("merge_into") in cands else i
@@ -519,7 +520,7 @@ def cmd_finalize():
         else: scored.append(rec)
     jl_append(P("stories.jsonl"), rows)
     for c in cands.values(): ss.setdefault(c["id"], {"first_seen": c["first_seen"], "reported": []})
-    scored.sort(key=lambda r: -r["score"]); used = set(); sections = []
+    scored.sort(key=lambda r: -r["score"]); used: set[str] = set(); sections: list[dict[str, Any]] = []
     def take(pred, lim):
         out = [r for r in scored if r["story_id"] not in used and pred(r)][:lim]; used.update(r["story_id"] for r in out); return out
     new = take(lambda r: r["first_seen"] == TODAY and r["features"]["area"] == "frontend" and r["score"] >= TH["new"], 10)
@@ -566,7 +567,7 @@ def interest_of(tags, area, cfg, learned):
     return 0.0, None, None
 def story_labels():
     """Per-story label from feedback events: latest non-zero vote (+-3) > open (+1) > seen-not-opened (-0.5)."""
-    lab = {}
+    lab: dict[str, dict[str, Any]] = {}
     for e in jl_read(P("feedback.jsonl")):
         k, i = e.get("kind", "vote"), e["story_id"]
         cur = lab.setdefault(i, {"vote": 0, "open": False, "seen": False})
@@ -580,7 +581,7 @@ def story_labels():
 def cmd_interests():
     idx = {}
     for r in jl_read(P("stories.jsonl")): idx[r["story_id"]] = r
-    agg = {}
+    agg: dict[str, Any] = {}
     for i, v in story_labels().items():
         r = idx.get(i)
         if not r: continue
@@ -768,7 +769,7 @@ def cmd_state_rebuild(src):
         raise SystemExit("state-rebuild: local state already exists; run it in a fresh checkout")
     cols = _db_docs_from(src); digests = sorted(cols.get("digests", []), key=lambda d: d["id"])
     if not digests: raise SystemExit("state-rebuild: no digests in " + src)
-    rows, ss = [], {}
+    rows: list[Any] = []; ss: dict[str, Any] = {}
     for d in digests:
         g = d["data"]; date = g.get("date") or d["id"]
         for sec in g.get("sections", []):
