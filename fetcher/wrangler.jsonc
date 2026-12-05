@@ -1,0 +1,14 @@
+// Self-hosted fetcher (docs/decisions/0012). Not deployed yet: deploying and running the D1 migration are Li's call.
+// D1 ids come from ../cloud.json; this binding must stay on that database (CLAUDE.md: only the ids in cloud.json).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "myreader-fetcher",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "myreader", "database_id": "ab0264d7-ac2e-4d59-8b3d-64fbcd7ba253" }
+  ],
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 60000 }
+}

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+  <title>WebKit Blog</title>
+  <atom:link href="https://webkit.org/feed/" rel="self" type="application/rss+xml"/>
+  <link>https://webkit.org</link>
+  <item>
+    <title>Release Notes for Safari Technology Preview 999</title>
+    <link>https://webkit.org/blog/9999/release-notes-for-stp-999/</link>
+    <dc:creator><![CDATA[Jon Davis]]></dc:creator>
+    <pubDate>Wed, 02 Dec 2026 18:00:00 +0000</pubDate>
+    <guid isPermaLink="false">https://webkit.org/?p=9999</guid>
+    <description><![CDATA[<p>Safari Technology Preview Release 999 is now available for download for macOS. It includes <b>CSS</b> &amp; <i>HTML</i> fixes.</p>]]></description>
+    <content:encoded><![CDATA[<p>Full content that the fetcher never stores.</p>]]></content:encoded>
+  </item>
+  <item>
+    <title>WebKit Features in Safari 27.2 &amp; more</title>
+    <link>/blog/9998/webkit-features-in-safari-27-2/</link>
+    <pubDate>Mon, 30 Nov 2026 17:00:00 PST</pubDate>
+    <description>Plain &lt;b&gt;escaped&lt;/b&gt; text.</description>
+  </item>
+  <item>
+    <title>An ancient post</title>
+    <link>https://webkit.org/blog/1/old/</link>
+    <guid>https://webkit.org/blog/1/old/</guid>
+    <pubDate>Tue, 01 Jan 2019 00:00:00 GMT</pubDate>
+  </item>
+</channel>
+</rss>
