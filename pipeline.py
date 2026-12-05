@@ -384,6 +384,36 @@ def final_score(f, density):
     ext = min(math.log10(1 + f["hn_points"] + f["lobsters"]) / 3.0, 1.0)
     base = 1.5 * corr + 1.0 * f["primary"] + 1.5 * ext
     return round(2.0 * f["impact"] + base * (0.2 + 0.8 * f["impact"]), 3)
+def build_tail(run, rows, used, ss, last):
+    """Everything else (0012): stories of this run that didn't make a section, so the page can replace browsing Feedbin.
+    Classified ones (rows) keep area, tags and score and rank first; the rest follow by pre-score. Muted stories,
+    stories merged into another and stories published in an earlier digest are left out, as is anything published
+    before the previous digest date (the 10-day entries window would otherwise repeat the same tail every day).
+    Returns (tail, total before the tail_max cap)."""
+    by_id = {r["story_id"]: r for r in rows}
+    merged_away = {i for r in rows for i in r["merged"] if i != r["story_id"]}
+    muted = {r["story_id"] for r in rows if r.get("muted")}
+    cutoff = last or (NOW - timedelta(days=1)).strftime("%Y-%m-%d")
+    out = []
+    for s in jload(os.path.join(run, "all_stories.json"), []):
+        i = s["id"]
+        if i in used or i in merged_away or i in muted: continue
+        if any(d != TODAY for d in ss.get(i, {}).get("reported", [])): continue
+        pub = s.get("earliest") or ""
+        if pub and pub < cutoff: continue
+        r = by_id.get(i)
+        hn = s.get("hn") or {}
+        item = {"id": i, "title": (r["title"] if r else (s.get("titles") or [s["url"]])[0]), "url": s["url"],
+                "published": pub or None, "via": [{"name": v["name"], "kind": v["kind"]} for v in (s.get("via") or [])[:4]],
+                "hn": {"points": hn["points"], "url": f"https://news.ycombinator.com/item?id={hn['id']}"} if hn.get("id") else None}
+        if r:
+            f = r["features"]
+            item.update({"area": f["area"], "impact_type": f.get("impact_type"), "score": r["score"], "tags": f.get("tags", [])[:4]})
+            if r.get("summary"): item["summary"] = r["summary"]
+        out.append((0 if r else 1, -(r["score"] if r else s.get("pre", 0)), item))
+    out.sort(key=lambda x: x[:2])
+    return [x[2] for x in out[:TH.get("tail_max", 150)]], len(out)
+
 def cmd_finalize():
     run = P("runs", TODAY)
     cands = {c["id"]: c for c in jload(os.path.join(run, "candidates.json"), [])}
@@ -448,9 +478,12 @@ def cmd_finalize():
         sections.append({"key": key, "title": title, "stories": [card(r) for r in rs]})
         for r in rs:
             for i in r["merged"]: ss.setdefault(i, {"first_seen": r["first_seen"], "reported": []})["reported"].append(TODAY)
+    tail, tail_total = build_tail(run, rows, used, ss, last)
     open_sugg = sorted((x for x in sugg.values() if x.get("status") == "proposed"), key=lambda x: (-x["signal"], x["origin_key"]))
     digest = {"date": TODAY, "generated_at": NOW.isoformat(), "since": last, "sections": sections,
-              "muted": mutedl[:20], "stats": {"candidates": len(cands), "stories_scored": len(scored) + len(mutedl)},
+              "muted": mutedl[:20], "stats": {"candidates": len(cands), "stories_scored": len(scored) + len(mutedl),
+                                              "tail": len(tail), "tail_total": tail_total},
+              "tail": tail,
               "source_suggestions": [{k: x.get(k) for k in ("origin_key", "kind", "title", "feed_url", "site_url", "first_suggested")}
                                      | {"liked": x.get("liked", [])[:3]} for x in open_sugg[:8]]}
     jsave(os.path.join(run, "digest.json"), digest); jsave(P("story_state.json"), ss)

@@ -211,6 +211,7 @@
   "other_area_min": 2.0,
   "other_area_max": 8,
   "max_total": 25,
+  "tail_max": 150,
   "hn_min_points_channel": 200,
   "t3_ext_points": 100
  },
