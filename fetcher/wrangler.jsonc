@@ -1,4 +1,4 @@
-// Self-hosted fetcher (docs/decisions/0012). Deployed 2026-12-05; redeploys are Li's call.
+// Self-hosted fetcher (docs/decisions/0012). Redeploys from CI on merge to main (0014).
 // Cron only: no public workers.dev or preview URL (the fetch handler is a 404 stub).
 // D1 ids come from ../cloud.json; this binding must stay on that database (CLAUDE.md: only the ids in cloud.json).
 {

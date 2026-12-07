@@ -34,12 +34,18 @@ npx wrangler dev --local --test-scheduled
 curl "http://127.0.0.1:8787/__scheduled?cron=*/10+*+*+*+*"
 ```
 
-## Deploy (Li's call)
+## Deploy
 
-1. `python3 pipeline.py d1-migrate` from the repo root adds `fetch_state` and `fetched_items` (migration 0003).
-2. `npx wrangler login` (or `CLOUDFLARE_API_TOKEN` with Workers Scripts Edit), then `npm run deploy`.
-3. Watch the first runs in the Worker's logs (`fetch_run` lines), or `python3 selffetch.py status`. The first pass
-   over about 360 RSS feeds takes about an hour and a half at 40 per run.
+Merging a change to `fetcher/` into `main` redeploys the Worker from CI (`.github/workflows/deploy-fetcher.yml`,
+0014): type check, tests, a check that the D1 binding matches `../cloud.json`, then `npm run deploy`. Run it by hand
+from the Actions tab ("Deploy fetcher" → Run workflow) to redeploy without a change.
+
+- **D1 migrations are not automatic.** If a change needs one, run `python3 pipeline.py d1-migrate` from the repo
+  root before merging (Li's call).
+- **One-time setup**: create an account-owned Cloudflare API token (dashboard → Manage Account → Account API
+  Tokens) with only *Account → Workers Scripts → Edit*, then add it as the secret `CLOUDFLARE_API_TOKEN` in a
+  GitHub environment named `cloudflare` (repo Settings → Environments). The account id comes from `cloud.json`.
+- Watch the first runs in the Worker's logs (`fetch_run` lines), or `python3 selffetch.py status`.
 
 The Worker has no public URL (`workers_dev` and `preview_urls` are off); it only runs on its cron.
 
