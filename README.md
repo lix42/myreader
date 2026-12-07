@@ -31,7 +31,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `feedbin_fetch.py` | Read-only Feedbin v2 client (GET only); also used for one-off exploration pulls |
 | `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status` (`status prune` lists unsubscribe candidates, 0013), `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
 | `.claude/skills/follow-source/` | Skill: follow an RSS feed or newsletter Li names, end to end |
-| `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds into D1. Not deployed yet |
+| `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds into D1. Redeploys from CI on merge to `main` (0014) |
 | `selffetch.py` | Read-only views of the fetcher's D1 tables: `status`, `compare` (vs Feedbin) |
 | `cloudstore.py` | Cloudflare D1 (run state) and R2 (Markdown notes) client, stdlib only (0009) |
 | `cloud.json` | Cloudflare account, D1 database and R2 bucket ids (not secrets) |
@@ -49,6 +49,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `docs/TASKS.md`, `docs/tasks/` | To-dos, kept with the `tasks` CLI (`TASKS.md` is generated) |
 | `tests/` | Python unit tests (pytest); config in `pyproject.toml`, tool pins in `requirements-dev.txt` |
 | `.github/workflows/ci.yml` | CI: mypy + pytest, and the fetcher's `tsc` + vitest, on PRs and pushes to `main` |
+| `.github/workflows/deploy-fetcher.yml` | Redeploys the fetcher Worker when `fetcher/` changes on `main` (0014) |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
 | `feedbin.env`, `cloudflare.env` *(gitignored)* | Local-run credentials (or env vars, see below). Cloud runs use environment network secrets |

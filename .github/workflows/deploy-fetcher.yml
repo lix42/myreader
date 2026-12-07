@@ -1,0 +1,58 @@
+name: Deploy fetcher
+
+# Redeploys the fetcher Worker (fetcher/, 0012) when a change to it lands on main (0014).
+# Merging a PR that touches fetcher/ is Li's go-ahead to deploy it. D1 migrations stay manual.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "fetcher/**"
+      - "cloud.json"
+      - ".github/workflows/deploy-fetcher.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, in merge order. Never cancel a deploy half way.
+concurrency:
+  group: deploy-fetcher
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Test and deploy the fetcher Worker
+    if: github.ref == 'refs/heads/main'  # a manual run from another branch never deploys
+    runs-on: ubuntu-latest
+    environment: cloudflare
+    defaults:
+      run:
+        working-directory: fetcher
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: fetcher/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Check the D1 binding is the one in cloud.json
+        run: |
+          want=$(jq -r .d1_database_id ../cloud.json)
+          grep -q "\"database_id\": \"$want\"" wrangler.jsonc \
+            || { echo "::error::wrangler.jsonc D1 binding does not match cloud.json"; exit 1; }
+          echo "CLOUDFLARE_ACCOUNT_ID=$(jq -r .account_id ../cloud.json)" >> "$GITHUB_ENV"
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not set in the 'cloudflare' environment (see fetcher/README.md)"
+            exit 1
+          fi
+          npm run deploy
