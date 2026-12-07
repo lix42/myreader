@@ -41,5 +41,7 @@ curl "http://127.0.0.1:8787/__scheduled?cron=*/10+*+*+*+*"
 3. Watch the first runs in the Worker's logs (`fetch_run` lines), or `python3 selffetch.py status`. The first pass
    over about 360 RSS feeds takes about an hour and a half at 40 per run.
 
+The Worker has no public URL (`workers_dev` and `preview_urls` are off); it only runs on its cron.
+
 Undo: delete the Worker (or remove its cron) in the Cloudflare dashboard. The two tables can stay; nothing else
 reads them yet.
