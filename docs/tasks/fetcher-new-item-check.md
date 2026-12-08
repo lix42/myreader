@@ -1,6 +1,6 @@
 ---
 title: Check fetcher new-item counts before cutover
-status: todo
+status: done
 deps: []
 summary: 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new
 ---
