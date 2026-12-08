@@ -9,8 +9,12 @@
 
 ```mermaid
 graph TD
+  ajaxian-feed-hijacked
   dedupe-tier-lists
+  fetcher-broken-feeds
+  fetcher-new-item-check
   haiku-article-summaries
+  registry-dupes-cadence
   test-state-sync
   type-signatures
 ```
@@ -20,6 +24,10 @@ graph TD
 **Legend:** `[ ]` todo · `[~]` doing · `[x]` done · `[-]` closed. Each task file's frontmatter is the source of truth; query with `tasks ready`, `tasks show <id>`.
 
 - [~] [Summaries from the full article, read by Haiku](tasks/haiku-article-summaries.md) — reader.py fetches each candidate's article and has Haiku write the 2-3 sentence summary; only the summary is kept (0017).
+- [ ] [Retire the hijacked Ajaxian feed](tasks/ajaxian-feed-hijacked.md) — The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
 - [ ] [Resolve feeds listed in two tiers](tasks/dedupe-tier-lists.md) — AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json
+- [ ] [Fix the five feeds the fetcher never reached](tasks/fetcher-broken-feeds.md) — GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap · **low priority**
+- [ ] [Fix registry duplicates and zero cadence](tasks/registry-dupes-cadence.md) — Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
 - [ ] [Test D1/R2 state sync with a fake API](tasks/test-state-sync.md) — cover state-pull/push, notes and source writes against a stubbed cloudstore
 - [ ] [Annotate Python function signatures](tasks/type-signatures.md) — mypy only checks bodies today; add signatures module by module, then tighten the config · **low priority**
+- [x] [Check fetcher new-item counts before cutover](tasks/fetcher-new-item-check.md) — 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new

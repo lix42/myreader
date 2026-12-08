@@ -1,7 +1,6 @@
 # 0017: Summaries from the article itself, written by Haiku
 
-Date: 2026-12-08 · Status: accepted. Builds on 0015 (longer summaries). Number 0016 is reserved for the runner
-spike from the same day.
+Date: 2026-12-08 · Status: accepted. Builds on 0015 (longer summaries).
 
 ## Context
 - Until now the summary came from the classify step, which sees only the title and a 600-character snippet
