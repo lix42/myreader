@@ -67,7 +67,9 @@ One-time setup, in this order (the deploy fails while the bucket is missing):
 3. **Email Routing on `n.xuli.dev` only.** xuli.dev's own mail is on Fastmail, so never enable routing on the apex:
    the dashboard's onboarding can replace the apex MX records. Enable the subdomain with
    `POST /zones/<xuli.dev zone>/email/routing/dns` and `{"name": "n.xuli.dev"}`, save the apex MX records first, and
-   check them right after. Then add a routing rule for the (unguessable) newsletter address → Worker
+   check them right after. (Done 2026-12-08. Creating the rule flips the apex's Email Routing to "enabled" with
+   status "misconfigured", because the apex MX still point at Fastmail. That is expected: **never press the
+   dashboard's fix-records button for xuli.dev**, which would move its mail to Cloudflare.) Then add a routing rule for the (unguessable) newsletter address → Worker
    `myreader-fetcher`. The address never goes in the repo.
 4. **Pilot forwarding**: add Li's Feedbin newsletter address as a verified Email Routing destination (the
    verification mail arrives as a Feedbin entry; Li opens and confirms it), then
