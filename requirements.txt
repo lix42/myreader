@@ -1,0 +1,2 @@
+# Runtime dependencies beyond the standard library (only reader.py needs one).
+anthropic==2.18.0

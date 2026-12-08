@@ -29,6 +29,8 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | --- | --- |
 | `pipeline.py` | The pipeline: `fetch`, `extract`, `signals`, `releases`, `candidates`, `finalize`, `sync-votes`, `interests`, `db-import`, `db-seed` |
 | `feedbin_fetch.py` | Read-only Feedbin v2 client (GET only); also used for one-off exploration pulls |
+| `reader.py` | Reads each candidate's article and has Haiku write its summary (0017); article text is never stored |
+| `prompts/` | Model prompts (`summarize.md` for `reader.py`) |
 | `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status` (`status prune` lists unsubscribe candidates, 0013), `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
 | `.claude/skills/follow-source/` | Skill: follow an RSS feed or newsletter Li names, end to end |
 | `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds into D1. Redeploys from CI on merge to `main` (0014) |
@@ -70,13 +72,13 @@ python3 pipeline.py finalize       # → data/runs/<date>/digest.json
 python3 pipeline.py state-push     # save changed state rows to D1 (and notes-push)
 ```
 
-Requires Python 3.10+, stdlib only. Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys; `CLOUDFLARE_API_TOKEN` or `cloudflare.env` for D1/R2 (cloud runs get both from environment network secrets)
+Requires Python 3.10+, stdlib only, except `reader.py` (`pip install -r requirements.txt`, `ANTHROPIC_API_KEY`). Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys; `CLOUDFLARE_API_TOKEN` or `cloudflare.env` for D1/R2 (cloud runs get both from environment network secrets)
 (mode 600). Environment variables win.
 
 ## Tests and CI
 
 ```
-pip install -r requirements-dev.txt   # pytest and mypy; the pipeline itself stays stdlib-only
+pip install -r requirements-dev.txt   # pytest, mypy and requirements.txt; the rest of the pipeline is stdlib-only
 mypy                                  # type check (settings in pyproject.toml)
 pytest                                # unit tests in tests/
 cd fetcher && npm ci && npm run typecheck && npm test

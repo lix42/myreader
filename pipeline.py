@@ -451,6 +451,12 @@ def final_score(f, density):
     ext = min(math.log10(1 + f["hn_points"] + f["lobsters"]) / 3.0, 1.0)
     base = 1.5 * corr + 1.0 * f["primary"] + 1.5 * ext
     return round(2.0 * f["impact"] + base * (0.2 + 0.8 * f["impact"]), 3)
+def read_summary(read, ids):
+    """The fast model's summary from reading the article (reader.py, 0017) for the first of ids that has one."""
+    for i in ids:
+        r = read.get(i) or {}
+        if r.get("ok") and r.get("summary"): return r["summary"]
+    return None
 def build_tail(run, rows, used, ss, last):
     """Everything else (0012): stories of this run that didn't make a section, so the page can replace browsing Feedbin.
     Classified ones (rows) keep area, tags and score and rank first; the rest follow by pre-score. Muted stories,
@@ -458,6 +464,7 @@ def build_tail(run, rows, used, ss, last):
     before the previous digest date (the 10-day entries window would otherwise repeat the same tail every day).
     Returns (tail, total before the tail_max cap)."""
     by_id = {r["story_id"]: r for r in rows}
+    read = jload(os.path.join(run, "read.json"), {})
     merged_away = {i for r in rows for i in r["merged"] if i != r["story_id"]}
     muted = {r["story_id"] for r in rows if r.get("muted")}
     cutoff = last or (NOW - timedelta(days=1)).strftime("%Y-%m-%d")
@@ -477,6 +484,7 @@ def build_tail(run, rows, used, ss, last):
             f = r["features"]
             item.update({"area": f["area"], "impact_type": f.get("impact_type"), "score": r["score"], "tags": f.get("tags", [])[:4]})
             if r.get("summary"): item["summary"] = r["summary"]
+        elif read_summary(read, [i]): item["summary"] = read_summary(read, [i])
         out.append((0 if r else 1, -(r["score"] if r else s.get("pre", 0)), item))
     out.sort(key=lambda x: x[:2])
     return [x[2] for x in out[:TH.get("tail_max", 150)]], len(out)
@@ -486,6 +494,7 @@ def cmd_finalize():
     cands = {c["id"]: c for c in jload(os.path.join(run, "candidates.json"), [])}
     llm = jload(os.path.join(run, "llm.json"), None)
     if llm is None: sys.exit("missing llm.json")
+    read = jload(os.path.join(run, "read.json"), {})  # summaries from the articles themselves (0017)
     # merge stories Claude marked as the same entity
     groups: dict[str, Any] = {}
     for i, v in llm.items():
@@ -520,7 +529,7 @@ def cmd_finalize():
         hn_id = next((c["hn"]["id"] for c in cs if c["hn"]["id"]), None)
         via = list({(v["publisher"], v["kind"]): v for c in cs for v in c.get("via", [])}.values())
         rec = {"run": TODAY, "story_id": root, "merged": ids, "url": cands[root]["url"], "title": meta.get("title") or cands[root]["titles"][0],
-               "summary": meta.get("summary", ""), "entity_key": meta.get("entity_key"), "score": sc, "features": f,
+               "summary": read_summary(read, [root] + ids) or meta.get("summary", ""), "entity_key": meta.get("entity_key"), "score": sc, "features": f,
                "publishers": sorted(pubs), "first_seen": first, "hn_id": hn_id,
                "via": via, "origin": origin_info(cands[root]["url"], sugg)}
         rec["muted"] = muted; rows.append(rec)

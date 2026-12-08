@@ -72,10 +72,11 @@ Everything below exists already for Li's account. This section is how to recreat
 - Repository `lix42/myreader` attached. Network: unrestricted, because `extract` resolves links on any publisher host.
 - Network secrets (entered in the secure form, never in chat or files): `api.feedbin.com` with Basic auth (Feedbin
   email and password) and `api.cloudflare.com` with a Bearer token. The proxy injects them, so no secret is inside
-  the container.
+  the container. For `reader.py` (0017): `api.anthropic.com` with the Anthropic API key in the `x-api-key` header.
 - Environment variables (not secrets): `FEEDBIN_EMAIL=proxy-injected`, `FEEDBIN_PASSWORD=proxy-injected`
-  (placeholders the proxy overwrites), `TZ=America/Los_Angeles`.
-- No setup script: the pipeline is stdlib Python 3.10+.
+  (placeholders the proxy overwrites), `ANTHROPIC_API_KEY=proxy-injected` (same, for `reader.py`), `TZ=America/Los_Angeles`.
+- No setup script: the pipeline is stdlib Python 3.10+. Only `reader.py` needs a package; the run installs
+  `requirements.txt` itself (RUNBOOK step 5a), and without it or the key the step skips.
 
 **Scheduled task** "Tech news digest (cloud)" (created 2026-12-01, id `trig_012WAiUavScHKWD8qDxgKQ5D`, no
 connectors needed): fresh session per run in `TechDaily`, cron
