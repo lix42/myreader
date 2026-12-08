@@ -1,0 +1,24 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=cooperpress.com; dmarc=pass; spf=pass smtp.mailfrom=bounces.cooperpress.com
+From: JavaScript Weekly <jsw@peterc.org>
+To: reader-test@n.example.dev
+Subject: =?UTF-8?Q?JavaScript_Weekly_#760:_Node_26_lands?=
+Date: Thu, 03 Dec 2026 16:30:00 +0000
+Message-ID: <abc123@cooperpress.com>
+List-Id: JavaScript Weekly <javascriptweekly.cooperpress.com>
+List-Unsubscribe: <https://javascriptweekly.com/unsubscribe/xyz>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Node 26 lands with a new permission model.
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><body><p><a href="https://javascriptweekly.com/issues/760">Read on the Web</a> | <a href="https://javascriptweekly.com/link/1/web">View in browser</a></p>
+<script>track()</script><img src="https://t.example/open.gif" width="1" height="1" alt="">
+<img src="https://cdn.example/logo.png" width="300" alt="logo">
+<p><a href="https://javascriptweekly.com/link/2/web">Node 26 lands with a new permission model</a> &mdash; The permission model leaves experimental status.</p>
+<p><a href="https://javascriptweekly.com/unsubscribe/xyz">Unsubscribe</a></p></body></html>
+--b1--

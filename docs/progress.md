@@ -58,3 +58,17 @@ How each task is actually being carried out. One `##` section per task; append e
 **Updated:** 2026-12-08
 
 - 2026-12-08: filed. Goal: Parked spike: GitHub Actions cron + daily.py + Claude API, digest page on a D1-backed Worker (docs/findings/2026-12-08-cron-app-spike.md)
+
+## email-pilot
+
+**Status:** not started
+**Updated:** 2026-12-08
+
+- 2026-12-08: filed. Goal: Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
+
+## email-cutover
+
+**Status:** not started
+**Updated:** 2026-12-08
+
+- 2026-12-08: filed. Goal: pipeline.py fetch reads self-received issues from fetched_items + R2 in Feedbin's entry shape; confirm strip on the page; stop forwarding

@@ -12,6 +12,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "myreader", "database_id": "ab0264d7-ac2e-4d59-8b3d-64fbcd7ba253" }
   ],
+  // Email newsletter bodies (0016). Bucket name from ../cloud.json; objects expire through the bucket's lifecycle rule.
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "myreader-mail" }],
   "observability": { "enabled": true },
   "limits": { "cpu_ms": 60000 }
 }

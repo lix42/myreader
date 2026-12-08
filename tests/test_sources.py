@@ -146,3 +146,23 @@ def test_describe_sub(src_cfg):
     nl = so.describe_sub({"id": 3, "feed_id": 4, "title": "Letter", "feed_url": "http://substack.com?" + "0" * 40,
                           "site_url": "https://substack.com"})
     assert (nl["kind"], nl["origin_key"]) == ("newsletter", None)  # a shared mail host names no author
+
+
+def test_merge_self_newsletters_registers_and_refreshes():
+    import hashlib, json
+    sender = "javascriptweekly.cooperpress.com"
+    sid = "s_" + hashlib.sha1(("mailto:" + sender).encode()).hexdigest()[:10]  # the Worker's newsletterSourceId
+    st = {"source_id": sid, "last_entry_at": "2026-12-03T16:30:00Z",
+          "meta": json.dumps({"sender": sender, "name": "JavaScript Weekly", "from": "jsw@peterc.org"})}
+    rows = {}
+    assert so.merge_self_newsletters(rows, [st, {"source_id": "s_x", "meta": None}]) == ["JavaScript Weekly"]
+    r = rows[sid]
+    assert r["kind"] == "newsletter" and r["channel"] == "self" and r["added_via"] == "self"
+    assert r["feed_url"] == "mailto:" + sender and r["last_entry_at"] == "2026-12-03T16:30:00Z"
+    assert r["status"] == "unchecked"  # sync's status pass sets it from last_entry_at
+    # a later issue only moves last_entry_at forward, and Li's title edits stay
+    r["title"] = "JSW"
+    st2 = dict(st, last_entry_at="2026-12-10T16:30:00Z")
+    assert so.merge_self_newsletters(rows, [st2]) == []
+    assert rows[sid]["title"] == "JSW" and rows[sid]["last_entry_at"] == "2026-12-10T16:30:00Z"
+    assert so.merge_self_newsletters(rows, [st]) == [] and rows[sid]["last_entry_at"] == "2026-12-10T16:30:00Z"
