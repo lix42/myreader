@@ -52,6 +52,13 @@ How each task is actually being carried out. One `##` section per task; append e
 
 - 2026-12-08: filed. Goal: The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
 
+## cron-app
+
+**Status:** not started
+**Updated:** 2026-12-08
+
+- 2026-12-08: filed. Goal: Parked spike: GitHub Actions cron + daily.py + Claude API, digest page on a D1-backed Worker (docs/findings/2026-12-08-cron-app-spike.md)
+
 ## haiku-article-summaries
 
 **Status:** in progress

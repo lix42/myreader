@@ -47,7 +47,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
 | `page/` | Digest page source and its data contract with the pipeline (0010) |
 | `docs/decisions/` | Decision records (0001–0013) |
-| `docs/findings/` | Dated write-ups from exploration |
+| `docs/findings/` | Dated write-ups from exploration and parked spikes |
 | `docs/TASKS.md`, `docs/tasks/` | To-dos, kept with the `tasks` CLI (`TASKS.md` is generated) |
 | `tests/` | Python unit tests (pytest); config in `pyproject.toml`, tool pins in `requirements-dev.txt` |
 | `.github/workflows/ci.yml` | CI: mypy + pytest, and the fetcher's `tsc` + vitest, on PRs and pushes to `main` |
