@@ -10,6 +10,9 @@
 ```mermaid
 graph TD
   dedupe-tier-lists
+  fetcher-broken-feeds
+  fetcher-new-item-check
+  registry-dupes-cadence
   test-state-sync
   type-signatures
 ```
@@ -19,5 +22,8 @@ graph TD
 **Legend:** `[ ]` todo · `[~]` doing · `[x]` done · `[-]` closed. Each task file's frontmatter is the source of truth; query with `tasks ready`, `tasks show <id>`.
 
 - [ ] [Resolve feeds listed in two tiers](tasks/dedupe-tier-lists.md) — AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json
+- [ ] [Fix the five feeds the fetcher never reached](tasks/fetcher-broken-feeds.md) — GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap · **low priority**
+- [ ] [Check fetcher new-item counts before cutover](tasks/fetcher-new-item-check.md) — 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new
+- [ ] [Fix registry duplicates and zero cadence](tasks/registry-dupes-cadence.md) — Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
 - [ ] [Test D1/R2 state sync with a fake API](tasks/test-state-sync.md) — cover state-pull/push, notes and source writes against a stubbed cloudstore
 - [ ] [Annotate Python function signatures](tasks/type-signatures.md) — mypy only checks bodies today; add signatures module by module, then tighten the config · **low priority**
