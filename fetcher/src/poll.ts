@@ -55,6 +55,9 @@ export async function pollSource(src: DueSource, deps: Deps): Promise<SourceResu
       error = "not a feed (unparseable or HTML)";
     } else {
       const known = await knownItemIds(db, src.source_id);
+      // The first successful fetch is the baseline, even after failed attempts: a feed that only starts answering
+      // now must not report its whole archive as new (seen 2026-12-05 with LogRocket, SitePoint, Use React Native).
+      const firstOk = fresh || src.last_ok_at == null;
       const cutoff = isoNow(new Date(deps.now.getTime() - cfg.retention_days * 86400_000));
             const seen = new Set<string>();
       for (const it of feed.items) {
@@ -64,7 +67,7 @@ export async function pollSource(src: DueSource, deps: Deps): Promise<SourceResu
         if (known.has(id) || seen.has(id)) continue;
         seen.add(id);
         items.push({ item_id: id, source_id: src.source_id, kind: src.kind, guid: it.guid, url: it.url, title: it.title,
-          author: it.author, snippet: it.snippet, published: it.published, ...firstSeen(it, src.state_url == null, now) });
+          author: it.author, snippet: it.snippet, published: it.published, ...firstSeen(it, firstOk, now) });
       }
     }
   }

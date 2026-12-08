@@ -106,6 +106,23 @@ describe("runOnce", () => {
     expect(state(db, "s_webkit")).toMatchObject({ last_new: 1, last_entry_at: "2026-12-04T15:00:00Z" });
   });
 
+  it("a source's first successful fetch is its baseline, even after failed attempts", async () => {
+    addSource(db, "s_late", "https://late.example/feed");
+    let up = false;
+    const { f } = fakeFetch({
+      "https://late.example/feed": () => up ? feed(fx("rss2.xml"))() : new Response("down", { status: 503 }),
+    });
+    await runOnce({ db: db.asD1(), fetch: f, now: T0, cfg: CONFIG });
+    expect(state(db, "s_late")).toMatchObject({ errors: 1, last_ok_at: null });
+    up = true;
+    const s = await runOnce({ db: db.asD1(), fetch: f, now: hours(24), cfg: CONFIG });
+    expect(s.failed).toBe(0);
+    const it2 = items(db, "s_late");
+    expect(it2).toHaveLength(2);
+    // dated items keep their published time as first_seen_at, as on a first fetch, so they don't look new today
+    expect(it2.every((i) => String(i.first_seen_at) < "2026-12-04T12:00:00Z")).toBe(true);
+  });
+
   it("records failures and backs off; a later success resets the error count", async () => {
     addSource(db, "s_a", "https://a.example/feed");
     let mode: "500" | "html" | "ok" | "throw" = "500";

@@ -22,3 +22,32 @@ How each task is actually being carried out. One `##` section per task; append e
 **Updated:** 2026-12-04
 
 - 2026-12-04: filed. Goal: cover state-pull/push, notes and source writes against a stubbed cloudstore
+
+## fetcher-new-item-check
+
+**Status:** done
+**Updated:** 2026-12-08
+
+- 2026-12-08: filed. Goal: 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new
+- 2026-12-08: Checked on Li's Mac (read-only D1). The 12-07 spike is real: 72 of 79 items were published that day (The Verge 21, Ajaxian 12, Zapier 10). Separate bug found: 37 items since 12-05 were first seen 48 h+ after publishing (LogRocket's Nov archive, SitePoint, Use React Native). Cause: a source whose first fetch failed had a fetch_state row, so its first successful fetch wasn't treated as a first fetch and its archive counted as new. Fixed in poll.ts (first fetch = no last_ok_at, or a changed feed URL) with a regression test.
+
+## registry-dupes-cadence
+
+**Status:** not started
+**Updated:** 2026-12-08
+
+- 2026-12-08: filed. Goal: Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
+
+## fetcher-broken-feeds
+
+**Status:** not started
+**Updated:** 2026-12-08
+
+- 2026-12-08: filed. Goal: GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap
+
+## ajaxian-feed-hijacked
+
+**Status:** not started
+**Updated:** 2026-12-08
+
+- 2026-12-08: filed. Goal: The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
