@@ -212,6 +212,7 @@
   "other_area_max": 12,
   "max_total": 25,
   "tail_max": 150,
+  "snippet_chars": 600,
   "hn_min_points_channel": 200,
   "t3_ext_points": 100
  },
