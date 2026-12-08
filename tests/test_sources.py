@@ -154,7 +154,7 @@ def test_merge_self_newsletters_registers_and_refreshes():
     sid = "s_" + hashlib.sha1(("mailto:" + sender).encode()).hexdigest()[:10]  # the Worker's newsletterSourceId
     st = {"source_id": sid, "last_entry_at": "2026-12-03T16:30:00Z",
           "meta": json.dumps({"sender": sender, "name": "JavaScript Weekly", "from": "jsw@peterc.org"})}
-    rows = {}
+    rows: dict[str, dict] = {}
     assert so.merge_self_newsletters(rows, [st, {"source_id": "s_x", "meta": None}]) == ["JavaScript Weekly"]
     r = rows[sid]
     assert r["kind"] == "newsletter" and r["channel"] == "self" and r["added_via"] == "self"
