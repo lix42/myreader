@@ -1,4 +1,4 @@
-# 0015: Email newsletters, the fetcher's second channel
+# 0016: Email newsletters, the fetcher's second channel
 
 Date: 2026-12-08 · Status: **proposed** (Li to approve before any build, DNS change, bucket or migration). Builds on
 0012's "next channels" list and 0011's newsletter rows. Does not change 0009's rule on copyrighted text in D1.
