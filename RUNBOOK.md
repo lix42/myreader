@@ -26,7 +26,8 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 4a. **Releases** (0013): `python3 pipeline.py releases` (stable releases of the `watchlist.json` repos from GitHub).
    If it fails, report it and continue.
 5. **Candidates**: `python3 pipeline.py candidates`, then print `data/runs/D/candidates.json` compactly
-   (id, pre, primary, hn points, publishers, first title, url, first snippet).
+   (id, pre, primary, hn points, publishers, first title, url, and every snippet in full: they are the only facts the
+   summaries may use).
 6. **Classify**: write `data/runs/D/llm.json` with an entry for **every** candidate id:
    `{"<id>": {"area", "impact", "impact_type", "tags", "title"?, "summary"?, "merge_into"?, "entity_key"?}}`
    - `tags` (required, 2–5 lowercase slugs): the specific entities first (`solid`, `astro`, `angular`, `react`, `nextjs`,
@@ -40,8 +41,11 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
      supply-chain attack, landmark result; 0.5–0.7 notable release, new platform proposal, significant shutdown/policy;
      0.2–0.4 good deep dive, minor release, opinion with traction; 0–0.1 sponsor, job, self-promo, off-topic, personal posts.
    - `merge_into`: the id of the canonical story when several candidates cover the same thing (same release or incident).
-   - `title` + `summary` (1–2 sentences, why it matters to a senior frontend engineer, facts only from the snippet/title)
-     for every story with impact ≥ 0.4 or HN ≥ 300. Never invent details.
+   - `title` + `summary` for every story with impact ≥ 0.2 or HN ≥ 300 (0015). The summary lets Li decide whether to
+     open the post without opening it: 2–3 sentences, about 40–70 words. First the concrete substance (what shipped
+     or changed, the key claim or finding, the specifics the snippets give: versions, APIs, numbers, who), then why it
+     matters to a senior frontend engineer or who should read it. Don't restate the title. Facts only from the
+     snippets/title; never invent details. When the snippets are thin, write less rather than pad.
 7. **Finalize**: `python3 pipeline.py finalize` (applies stated + learned interests; muted tags are hidden unless
    impact ≥ 0.85, and listed under `muted`), then print `data/runs/D/digest.json`.
 7a. **Save state**: `python3 pipeline.py state-push` (changed rows only; safe to repeat).

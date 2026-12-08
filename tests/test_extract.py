@@ -82,3 +82,11 @@ def test_entry_items_newsletter_links(registry, sig_cfg):
     assert items[1]["title"] == "Short Container queries land everywhere today"  # short anchor: block text
     assert all(i["kind"] == "newsletter_link" and i["newsletter"] == "Issue 1" for i in items)
     assert pending == ["https://frontendfoc.us/link/1/web"]
+
+
+def test_entry_snippet_prefers_longer_content(monkeypatch):
+    monkeypatch.setattr(pl, "SNIPPET_CHARS", 40)
+    e = {"summary": "Short excerpt", "content": "<style>p{}</style><p>The full opening paragraph &amp; more text that runs on</p>"}
+    assert pl.entry_snippet(e) == "The full opening paragraph & more text t"
+    assert pl.entry_snippet({"summary": "<b>Only</b> a summary", "content": None}) == "Only a summary"
+    assert pl.entry_snippet({"summary": "A longer summary here", "content": "<p>tiny</p>"}) == "A longer summary here"

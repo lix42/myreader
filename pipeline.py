@@ -33,6 +33,7 @@ P = lambda *a: os.path.join(DATA, *a)
 TIERS = json.load(open(os.path.join(ROOT, "tiers.json")))
 SIG = json.load(open(os.path.join(ROOT, "signals.json")))
 TH = SIG["thresholds"]
+SNIPPET_CHARS = TH.get("snippet_chars", 600)
 NOW = datetime.now(timezone.utc)
 TODAY = os.environ.get("RUN_DATE") or datetime.now().strftime("%Y-%m-%d")
 UA = {"User-Agent": "myreader/0.1 (+personal news digest)"}
@@ -245,6 +246,15 @@ def cmd_fetch(budget=150):
     print(f"fetch: {n} fetched, {len(keep)} in window, complete={url is None}")
 
 # ---------- step: extract ----------
+def plain(h):
+    """HTML -> one line of plain text (script/style dropped)."""
+    h = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", h or "")
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", h)).split())
+def entry_snippet(e):
+    """Up to SNIPPET_CHARS of an entry's text for the classifier: Feedbin's summary is a short excerpt, so the opening
+    of the content is used when it says more. Enough for a 2-3 sentence summary (0015); it stays in local data only."""
+    summ, body = plain(e.get("summary")), plain(e.get("content"))
+    return (body if len(body) > len(summ) else summ)[:SNIPPET_CHARS]
 def entry_items(e, feed_title):
     tier = tier_of(feed_title, e.get("feed_id"))
     if tier == "ignore": return [], []
@@ -253,20 +263,19 @@ def entry_items(e, feed_title):
     if "newsletters.feedbinusercontent.com" not in (e.get("url") or ""):
         u = canon(e.get("url") or "")
         if not u: return [], []
-        snip = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", e.get("summary") or "")).split())[:300]
-        return [dict(base, raw=e["url"], url=u, title=(e.get("title") or "").strip(), snippet=snip, kind="post")], []
+        return [dict(base, raw=e["url"], url=u, title=(e.get("title") or "").strip(), snippet=entry_snippet(e), kind="post")], []
     p = LinkBlocks(); p.feed(e.get("content") or ""); items, pending, seen = [], [], set()
     # essay-style newsletters (Substack etc.): the email itself is the article
     selfu = next((canon(h) for h, _, _ in p.out if re.search(r"(substack\.com|/p/)[^?]*", html.unescape(h or "")) and "/p/" in (h or "") and "app-link" not in (h or "")), None)
     if selfu:
-        items.append(dict(base, raw=selfu, url=selfu, title=(e.get("title") or "").strip(), snippet=" ".join(html.unescape(re.sub(r"<[^>]+>", " ", e.get("summary") or "")).split())[:300], kind="newsletter_post"))
+        items.append(dict(base, raw=selfu, url=selfu, title=(e.get("title") or "").strip(), snippet=entry_snippet(e), kind="newsletter_post"))
     for href, atext, block in p.out:
         href = html.unescape(href or "")
         if not href.startswith("http") or href in seen or skip_text(atext) or skip_url(href): continue
         seen.add(href)
         title = atext if len(atext.split()) >= 4 else (block[:140] or atext)
         if len(title) < 12: continue
-        it = dict(base, raw=href, title=title, snippet=block[:300], kind="newsletter_link", newsletter=e.get("title"))
+        it = dict(base, raw=href, title=title, snippet=block[:SNIPPET_CHARS], kind="newsletter_link", newsletter=e.get("title"))
         dec = decode_tracker(href)
         if dec: it["raw_target"] = dec
         elif needs_resolve(href): pending.append(href)
