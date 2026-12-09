@@ -23,7 +23,8 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 - **Cloudflare: only the ids in `cloud.json`.** The token reaches every D1 database and R2 bucket in the account
   (other projects' production data included). Never query, write or delete anything else. Never delete R2 objects
   or D1 rows by hand; `state-push` and `notes-push` are the only writers, plus `sources.py` for the `sources` and
-  `source_suggestions` tables (0011), plus the fetcher Worker for `fetch_state` and `fetched_items` (0012).
+  `source_suggestions` tables (0011), plus the fetcher Worker for `fetch_state` and `fetched_items` (0012) and the
+  `mail_bucket` R2 bucket (0016; its objects expire through the bucket's lifecycle rule).
 - **The fetcher Worker (`fetcher/`, 0012) deploys from CI when a change to it merges to `main`** (0014), so merging is
   Li's go-ahead. Never run `wrangler deploy` by hand otherwise. D1 migrations stay manual and only when Li says so.
 - **The source registry lives in D1** (0011): every RSS feed and newsletter we collect, its status and cadence.
@@ -61,4 +62,5 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 ## Where things are headed
 A self-hosted service (own RSS fetcher, newsletter receiver, social tracking, source expansion from post → author →
 channels) will eventually replace the Feedbin dependency (0005). It started as the `fetcher/` Worker on the same D1
-(0012): v1 polls RSS in shadow mode. Next channels, in Li's order: email newsletters, social feeds, sites without RSS.
+(0012): it polls RSS in shadow mode and receives email newsletters on `n.xuli.dev` (0016, pilot forwards to Feedbin).
+Next channels, in Li's order: social feeds, then sites without RSS.

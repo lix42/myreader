@@ -41,11 +41,14 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
-      - name: Check the D1 binding is the one in cloud.json
+      - name: Check the D1 and R2 bindings are the ones in cloud.json
         run: |
           want=$(jq -r .d1_database_id ../cloud.json)
           grep -q "\"database_id\": \"$want\"" wrangler.jsonc \
             || { echo "::error::wrangler.jsonc D1 binding does not match cloud.json"; exit 1; }
+          bucket=$(jq -r .mail_bucket ../cloud.json)
+          grep -q "\"bucket_name\": \"$bucket\"" wrangler.jsonc \
+            || { echo "::error::wrangler.jsonc R2 binding does not match cloud.json mail_bucket"; exit 1; }
           echo "CLOUDFLARE_ACCOUNT_ID=$(jq -r .account_id ../cloud.json)" >> "$GITHUB_ENV"
       - name: Deploy
         env:

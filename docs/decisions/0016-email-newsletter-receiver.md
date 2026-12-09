@@ -1,6 +1,6 @@
 # 0016: Email newsletters, the fetcher's second channel
 
-Date: 2026-12-08 · Status: **proposed** (Li to approve before any build, DNS change, bucket or migration). Builds on
+Date: 2026-12-08 · Status: accepted (Li, 2026-12-08), receiving on `n.xuli.dev`. Builds on
 0012's "next channels" list and 0011's newsletter rows. Does not change 0009's rule on copyrighted text in D1.
 
 ## Context
@@ -40,8 +40,10 @@ Date: 2026-12-08 · Status: **proposed** (Li to approve before any build, DNS ch
 - **What it refuses**: messages that fail both SPF and DKIM (read from `Authentication-Results`) and messages over 5 MB
   are dropped with a log line. Unknown senders are still stored, because that is what a fresh sign-up looks like.
 - **Sign-up confirmations**: a message whose subject or body asks to confirm or verify a subscription is stored with
-  `meta.confirm = true` and shown to Li in a "Confirm these sign-ups" strip on the digest page. Nothing ever follows
-  a confirmation, unsubscribe, preference or account link (CLAUDE.md hard rule). Li clicks it.
+  `meta.confirm` on the sender's `fetch_state` row and listed by `selffetch.py status`. During the pilot the same
+  mail is forwarded to Feedbin, so Li sees and clicks it there as today; a "Confirm these sign-ups" strip on the
+  digest page comes with the cutover. Nothing ever follows a confirmation, unsubscribe, preference or account link
+  (CLAUDE.md hard rule). Li clicks it.
 - **Shadow mode, without subscribing twice**: during the trial the Worker also `forward()`s every message to Li's
   Feedbin newsletter address (verified once as an Email Routing destination; the verification mail shows up as a
   Feedbin entry for Li to open). Feedbin keeps getting every issue, so today's digest doesn't change, and
@@ -80,7 +82,11 @@ Date: 2026-12-08 · Status: **proposed** (Li to approve before any build, DNS ch
   rule gets the bucket id through `cloud.json`.
 - Re-subscribing is manual and per newsletter. Some publishers (paid Substacks, Cooperpress) tie the subscription to
   an address; switching may need a new sign-up.
-- The address is effectively a secret; it never goes in the repo, the digest page or logs. It lives in a Worker
-  secret (`NEWSLETTER_ADDRESS`) so the handler can ignore mail sent to anything else.
-- Open questions for Li: which zone and subdomain; R2 retention (30 days proposed); whether to also accept a
-  forwarded copy from Gmail for newsletters that only go there today.
+- The address is effectively a secret; it never goes in the repo, the digest page or logs. Only the Email Routing
+  rule names it, so nothing else reaches the handler. Li's Feedbin newsletter address is a Worker secret
+  (`FEEDBIN_FORWARD_TO`); without it the Worker doesn't forward.
+- Settled 2026-12-08: subdomain `n.xuli.dev` (xuli.dev's own mail stays on Fastmail; it has no wildcard MX), 30-day
+  R2 retention. Still open: whether to also accept a forwarded copy from Gmail for newsletters that only go there.
+- Built (PR after #11): `fetcher/src/channels/email.ts` (parsing, pure), `fetcher/src/mail.ts` (forward, store),
+  `sources.py merge_self_newsletters` (registry rows from the fetcher's newsletter `fetch_state`), `selffetch.py
+  status` (email section). Setup steps are in `fetcher/README.md`.
