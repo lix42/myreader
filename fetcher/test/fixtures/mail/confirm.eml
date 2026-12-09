@@ -1,0 +1,9 @@
+Authentication-Results: mx.cloudflare.net; dkim=pass header.d=substack.com; spf=pass
+From: The Pragmatic Engineer <pragmaticengineer@substack.com>
+To: reader-test@n.example.dev
+Subject: Confirm your subscription to The Pragmatic Engineer
+Date: Tue, 08 Dec 2026 10:00:00 -0800
+Message-ID: <confirm-1@substack.com>
+Content-Type: text/plain; charset=utf-8
+
+Click to confirm: https://substack.com/confirm?token=secret <b>

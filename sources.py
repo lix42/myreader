@@ -254,6 +254,30 @@ def describe_sub(s):
             "publisher": pl.publisher_of(s.get("title")), "channel": "feedbin",
             "feedbin_subscription_id": s["id"], "feedbin_feed_id": s["feed_id"]}
 
+def merge_self_newsletters(rows, states):
+    """Newsletters the fetcher received by email (0016) -> registry rows, channel `self`. `states` are its fetch_state
+    rows of kind newsletter (source_id, meta, last_entry_at). The Worker picks the source_id; this only registers
+    and refreshes them, so the Worker never writes `sources`. Returns the titles of new rows."""
+    added = []
+    for st in states:
+        meta = json.loads(st.get("meta") or "{}")
+        sender = meta.get("sender")
+        if not sender: continue
+        title = meta.get("name") or sender
+        r = rows.get(st["source_id"])
+        if r is None:
+            r = {"source_id": st["source_id"], "kind": "newsletter", "channel": "self", "status": "unchecked",
+                 "added_at": now_iso(), "added_via": "self", "title": title, "publisher": pl.publisher_of(title),
+                 "note": "received by email (0016)"}
+            rows[r["source_id"]] = r; added.append(title)
+        r["feed_url"] = "mailto:" + sender
+        if not r.get("title"): r["title"] = title
+        tier = tier_from_config(r["title"])
+        if tier: r["tier"] = tier
+        last = st.get("last_entry_at")
+        if last and (not r.get("last_entry_at") or to_dt(last) > to_dt(r["last_entry_at"])): r["last_entry_at"] = last
+    return added
+
 def _title_key(t): return re.sub(r"[\W_]+", "", (t or "").lower())
 def cmd_sync():
     import feedbin_fetch as fb
@@ -320,6 +344,9 @@ def cmd_sync():
             r["cadence_days"], r["entries_90d"], r["checked_at"] = cad, n90, now_iso()
             if not dates: r["status"] = "dead"
             checked += 1
+    try: mail_states = cs.query("SELECT source_id, meta, last_entry_at FROM fetch_state WHERE kind = 'newsletter'")
+    except SystemExit: mail_states = []  # fetcher tables missing: nothing received by email yet
+    by_mail = merge_self_newsletters(rows, mail_states)
     for r in rows.values(): r["status"] = status_of(r.get("last_entry_at"), r["status"]) if r["status"] != "dead" or r.get("last_entry_at") else "dead"
     changed = [r for i, r in rows.items() if before.get(i) != r]
     save_sources(changed, cs)
@@ -330,6 +357,7 @@ def cmd_sync():
           + f"; {len(changed)} rows written")
     for t in added[:20]: print("  new:", t)
     for t in linked: print("  newsletter arrived:", t)
+    for t in by_mail: print("  newsletter received by email:", t)
     print("  " + summary_line(allrows))
 
 def summary_line(rows):

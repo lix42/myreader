@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "description": "Self-hosted fetcher for myreader (docs/decisions/0012). v1 polls RSS/Atom/JSON feeds from the D1 source registry.",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
@@ -11,7 +13,8 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "fast-xml-parser": "^5.12.1"
+    "fast-xml-parser": "^5.12.1",
+    "postal-mime": "^4.2.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",

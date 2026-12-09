@@ -337,6 +337,14 @@
   "timeout_s": 15,
   "max_bytes": 4000000,
   "retention_days": 30,
-  "snippet_chars": 300
+  "snippet_chars": 300,
+  "email": {
+   "_note": "Email newsletter receiver (docs/decisions/0016). Each issue's HTML goes to R2 (bucket in cloud.json) and one fetched_items row of kind newsletter; pipeline.py extracts its links. Messages failing SPF and DKIM are dropped when require_auth is set.",
+   "max_bytes": 5000000,
+   "r2_prefix": "mail/",
+   "require_auth": true,
+   "confirm_subject": ["confirm", "verify", "activate", "double opt", "opt-in", "complete your sign", "complete your subscription", "one more step"],
+   "web_version_text": ["view in browser", "view in your browser", "view it in your browser", "view online", "read online", "web version", "read in browser", "open in browser", "view this email in your browser", "view this post on the web", "read on substack"]
+  }
  }
 }
