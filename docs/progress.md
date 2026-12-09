@@ -61,10 +61,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## email-pilot
 
-**Status:** not started
-**Updated:** 2026-12-08
+**Status:** in progress
+**Updated:** 2026-12-09
 
 - 2026-12-08: filed. Goal: Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
+- 2026-12-09: 2026-12-09: receiver merged (PR #14) and deployed; bucket, n.xuli.dev routing, rule to the Worker, Feedbin destination (verification pending) and FEEDBIN_FORWARD_TO secret set up. Waiting on Li to verify the forward in Feedbin and sign up the pilot newsletters.
 
 ## email-cutover
 
