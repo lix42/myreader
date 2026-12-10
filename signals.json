@@ -216,6 +216,16 @@
   "hn_min_points_channel": 200,
   "t3_ext_points": 100
  },
+ "reader": {
+  "_note": "reader.py (0017): fetch each candidate's article and have a fast model summarize it. Article text is never stored.",
+  "model": "claude-haiku-5-5",
+  "workers": 8,
+  "budget_s": 120,
+  "fetch_timeout_s": 15,
+  "max_bytes": 3000000,
+  "article_chars": 20000,
+  "max_attempts": 2
+ },
  "_note_skip": "skip_domains apply to resolved targets; tracker hosts listed in resolve_hosts must not be in skip_domains.",
  "sources": {
   "_note": "Source registry (docs/decisions/0011). status_days: last entry age limits for active/slow/dormant (older = dead). platform_hosts: host -> path segments that name an author or project (origin keys). Suggestions need suggest_min_signal from feedback on one origin (upvote 3, open 1, downvote -3).",

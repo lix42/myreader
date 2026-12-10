@@ -1,3 +1,4 @@
-# Dev and CI tools only. The pipeline needs nothing beyond the standard library.
+# Dev and CI tools, plus the runtime requirements so mypy can check reader.py.
+-r requirements.txt
 pytest==9.2.0
 mypy==2.4.1

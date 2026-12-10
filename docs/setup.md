@@ -75,7 +75,11 @@ Everything below exists already for Li's account. This section is how to recreat
   the container.
 - Environment variables (not secrets): `FEEDBIN_EMAIL=proxy-injected`, `FEEDBIN_PASSWORD=proxy-injected`
   (placeholders the proxy overwrites), `TZ=America/Los_Angeles`.
-- No setup script: the pipeline is stdlib Python 3.10+.
+- For `reader.py` (0017): `ANTHROPIC_API_KEY` as an environment variable holding a real key. Network secrets can't be
+  set for `api.anthropic.com`, so this one is visible inside the session: use a dedicated key in its own Console
+  workspace with a low spend limit.
+- No setup script: the pipeline is stdlib Python 3.10+. Only `reader.py` needs a package; the run installs
+  `requirements.txt` itself (RUNBOOK step 5a), and without it or the key the step skips.
 
 **Scheduled task** "Tech news digest (cloud)" (created 2026-12-01, id `trig_012WAiUavScHKWD8qDxgKQ5D`, no
 connectors needed): fresh session per run in `TechDaily`, cron

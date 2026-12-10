@@ -16,6 +16,7 @@ graph TD
   email-pilot
   fetcher-broken-feeds
   fetcher-new-item-check
+  haiku-article-summaries
   link-pending-self-newsletters
   registry-dupes-cadence
   test-state-sync
@@ -28,6 +29,7 @@ graph TD
 **Legend:** `[ ]` todo · `[~]` doing · `[x]` done · `[-]` closed. Each task file's frontmatter is the source of truth; query with `tasks ready`, `tasks show <id>`.
 
 - [~] [Run the email newsletter pilot](tasks/email-pilot.md) — Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
+- [~] [Summaries from the full article, read by Haiku](tasks/haiku-article-summaries.md) — reader.py fetches each candidate's article and has Haiku write the 2-3 sentence summary; only the summary is kept (0017).
 - [ ] [Retire the hijacked Ajaxian feed](tasks/ajaxian-feed-hijacked.md) — The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
 - [ ] [Run the daily digest as a cron app](tasks/cron-app.md) — Parked spike: GitHub Actions cron + daily.py + Claude API, digest page on a D1-backed Worker (docs/findings/2026-12-08-cron-app-spike.md) · **low priority**
 - [ ] [Resolve feeds listed in two tiers](tasks/dedupe-tier-lists.md) — AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json

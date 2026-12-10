@@ -39,6 +39,10 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 5. **Candidates**: `python3 pipeline.py candidates`, then print `data/runs/D/candidates.json` compactly
    (id, pre, primary, hn points, publishers, first title, url, and every snippet in full: they are the only facts the
    summaries may use).
+5a. **Read** (0017): `pip install -q -r requirements.txt`, then `python3 reader.py`. Repeat while it says "re-run read".
+   It fetches each candidate's article and has Haiku write the summary into `data/runs/D/read.json`. Article text is
+   never stored. If it prints "skipped" (no `ANTHROPIC_API_KEY`) or many failures, report it and continue: finalize
+   falls back to the classify summaries below.
 6. **Classify**: write `data/runs/D/llm.json` with an entry for **every** candidate id:
    `{"<id>": {"area", "impact", "impact_type", "tags", "title"?, "summary"?, "merge_into"?, "entity_key"?}}`
    - `tags` (required, 2–5 lowercase slugs): the specific entities first (`solid`, `astro`, `angular`, `react`, `nextjs`,
@@ -52,7 +56,9 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
      supply-chain attack, landmark result; 0.5–0.7 notable release, new platform proposal, significant shutdown/policy;
      0.2–0.4 good deep dive, minor release, opinion with traction; 0–0.1 sponsor, job, self-promo, off-topic, personal posts.
    - `merge_into`: the id of the canonical story when several candidates cover the same thing (same release or incident).
-   - `title` + `summary` for every story with impact ≥ 0.2 or HN ≥ 300 (0015). The summary lets Li decide whether to
+   - `title` + `summary` for every story with impact ≥ 0.2 or HN ≥ 300 (0015). Read `data/runs/D/read.json` first:
+     when a story has a summary from its article (`ok: true`), use it to judge impact and skip writing a summary
+     (finalize prefers the article summary, 0017); still write one for the rest. The summary lets Li decide whether to
      open the post without opening it: 2–3 sentences, about 40–70 words. First the concrete substance (what shipped
      or changed, the key claim or finding, the specifics the snippets give: versions, APIs, numbers, who), then why it
      matters to a senior frontend engineer or who should read it. Don't restate the title. Facts only from the

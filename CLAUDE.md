@@ -44,8 +44,9 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
   shell step must fit one short call (about 150 s).
 - **Scoring is deterministic in `pipeline.py`.** The LLM step only supplies features (area, impact, tags,
   merges, summary) through `llm.json`. Never hand-edit scores.
-- **Summaries**: only facts from the title or snippets. Never invent details. 2–3 sentences: the substance first, then
-  why it matters, so Li can decide whether to open the post (0015).
+- **Summaries**: 2–3 sentences, the substance first, then why it matters, so Li can decide whether to open the post
+  (0015). `reader.py` has Haiku write them from the article itself (0017); classify summaries are the fallback and use
+  only facts from the title or snippets. Never invent details. Never store article text (memory only).
 - **Tags**: lowercase slugs, entities first, reuse existing slugs. A synonym splits the learned signal.
 - **Don't republish a digest Li has already seen** with a different story set. Ranking changes apply from the next run.
 
