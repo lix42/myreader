@@ -27,8 +27,11 @@ Date: 2026-12-08 · Status: accepted. Builds on 0015 (longer summaries).
   `requirements.txt`; the rest of the pipeline stays stdlib-only.
 
 ## Consequences
-- Needs an Anthropic API key in the TechDaily environment: a network secret for `api.anthropic.com` (`x-api-key`)
-  plus `ANTHROPIC_API_KEY=proxy-injected` (docs/setup.md). Without it the step prints "skipped" and the digest keeps
+- Needs an Anthropic API key in the TechDaily environment as the env var `ANTHROPIC_API_KEY` (docs/setup.md).
+  claude.ai network secrets can't be used for `api.anthropic.com`, so the key is readable inside the session: use a
+  dedicated key in its own Console workspace with a low monthly spend limit. Workload identity federation would avoid
+  a static key, but needs an OIDC token the cloud session doesn't have; it fits a GitHub Actions runner (the parked
+  cron spike), whose OIDC token the SDK can exchange. Without a key the step prints "skipped" and the digest keeps
   the classify summaries, so nothing breaks before the key is added.
 - Cost: about 150 articles × ~5k tokens a run, roughly $0.10 a day at Haiku 5.5 prices.
 - The run now makes one GET per candidate article to publishers' sites (they were only HEAD-resolved before).

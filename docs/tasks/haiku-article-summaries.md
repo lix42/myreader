@@ -20,6 +20,6 @@ Unknown until the first real run: how many sites block or need JavaScript (`no_a
 ## How to Verify
 
 - `pytest tests/test_reader.py` (no network).
-- Li adds the `api.anthropic.com` network secret and `ANTHROPIC_API_KEY=proxy-injected` to TechDaily (docs/setup.md).
+- Li adds `ANTHROPIC_API_KEY` (a dedicated, spend-limited key) as an env var in TechDaily (docs/setup.md).
 - First scheduled run after merge: `reader.py` reports most candidates summarized, and the digest cards carry the
   article summaries.
