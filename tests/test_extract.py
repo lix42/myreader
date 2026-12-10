@@ -90,3 +90,19 @@ def test_entry_snippet_prefers_longer_content(monkeypatch):
     assert pl.entry_snippet(e) == "The full opening paragraph & more text t"
     assert pl.entry_snippet({"summary": "<b>Only</b> a summary", "content": None}) == "Only a summary"
     assert pl.entry_snippet({"summary": "A longer summary here", "content": "<p>tiny</p>"}) == "A longer summary here"
+
+
+def test_essay_newsletter_is_one_post_with_its_clean_url_and_text(registry):
+    pad = "͏ ­" * 50
+    content = (f"<div style='display:none'>When you save a change, what happens next?{pad}</div>"
+               "<p><a href='https://bytebytego.substack.com/p/the-full-spectrum?action=restack-comment&amp;r=1'>Restack</a></p>"
+               "<h1>The Full Spectrum Of Data Consistency Models</h1><p>Strong, causal and eventual consistency.</p>"
+               "<p><a href='https://bytebytego.substack.com/p/the-full-spectrum?utm_source=email'>Read in app</a></p>")
+    e = {"id": 3, "feed_id": 4, "url": "https://newsletters.feedbinusercontent.com/518/x.html",
+         "title": "The Full Spectrum Of Data Consistency Models", "content": content, "created_at": "2026-12-10T00:00:00Z"}
+    items, _ = pl.entry_items(e, "ByteByteGo")
+    post = items[0]
+    assert post["kind"] == "newsletter_post"
+    assert post["url"] == pl.canon("https://bytebytego.substack.com/p/the-full-spectrum")
+    assert "͏" not in post["snippet"] and "­" not in post["snippet"]
+    assert "Strong, causal and eventual consistency." in post["snippet"]

@@ -246,10 +246,13 @@ def cmd_fetch(budget=150):
     print(f"fetch: {n} fetched, {len(keep)} in window, complete={url is None}")
 
 # ---------- step: extract ----------
+# Invisible characters newsletters pad their preheader with (combining grapheme joiner, soft hyphen, zero-width
+# spaces and joiners, word joiner, BOM), so the inbox preview stops after the teaser.
+INVISIBLE = re.compile("[\u034f\u00ad\u200b-\u200f\u2060-\u2064\ufeff]")
 def plain(h):
-    """HTML -> one line of plain text (script/style dropped)."""
+    """HTML -> one line of plain text (script/style and invisible padding dropped)."""
     h = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", h or "")
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", h)).split())
+    return " ".join(INVISIBLE.sub("", html.unescape(re.sub(r"<[^>]+>", " ", h))).split())
 def entry_snippet(e):
     """Up to SNIPPET_CHARS of an entry's text for the classifier: Feedbin's summary is a short excerpt, so the opening
     of the content is used when it says more. Enough for a 2-3 sentence summary (0015); it stays in local data only."""
@@ -266,7 +269,9 @@ def entry_items(e, feed_title):
         return [dict(base, raw=e["url"], url=u, title=(e.get("title") or "").strip(), snippet=entry_snippet(e), kind="post")], []
     p = LinkBlocks(); p.feed(e.get("content") or ""); items, pending, seen = [], [], set()
     # essay-style newsletters (Substack etc.): the email itself is the article
-    selfu = next((canon(h) for h, _, _ in p.out if re.search(r"(substack\.com|/p/)[^?]*", html.unescape(h or "")) and "/p/" in (h or "") and "app-link" not in (h or "")), None)
+    # The post's own URL, without the query: Substack's first /p/ link is often "?action=restack-comment" or a share link.
+    selfu = next((canon(html.unescape(h).split("?")[0]) for h, _, _ in p.out if h and "/p/" in h and "app-link" not in h
+                  and re.search(r"substack\.com|/p/", html.unescape(h))), None)
     if selfu:
         items.append(dict(base, raw=selfu, url=selfu, title=(e.get("title") or "").strip(), snippet=entry_snippet(e), kind="newsletter_post"))
     for href, atext, block in p.out:
