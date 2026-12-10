@@ -8,7 +8,7 @@ Rules: GET-only against Feedbin; never print credentials; never delete files; to
 `cloud.json`; don't push git unless a code/config change needs it (step 9). `db_query` / `db_get` / `db_write` below
 mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest page.
 
-0. **Restore state**: `python3 pipeline.py state-pull` then `python3 pipeline.py notes-pull`. If either fails, stop
+0. **Restore state**: `python3 pipeline.py state-pull`. If it fails, stop
    and report it. Do not run on empty state, because it would re-report old stories as new.
 1. **Fetch**: `python3 pipeline.py fetch`
 1a. **Sources** (0011): `python3 sources.py sync` (Feedbin subscriptions → the D1 registry, activity, and
@@ -66,22 +66,29 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 7. **Finalize**: `python3 pipeline.py finalize` (applies stated + learned interests; muted tags are hidden unless
    impact ≥ 0.85, and listed under `muted`), then print `data/runs/D/digest.json`.
 7a. **Save state**: `python3 pipeline.py state-push` (changed rows only; safe to repeat).
-7b. **Demo ideas**: for published stories that introduce a concrete web API or platform feature (HTML/CSS/JS, browser
-   APIs, or React/Solid/etc. features) that could be shown in a small live demo, append an entry to
-   `data/notes/demo-ideas.md` (pulled from R2 in step 0; there is no copy in the repo)
-   under "Backlog" in the existing format (feature, source link + digest date + story id, why, demo angle,
-   `Status: idea`). Facts from the title/snippet only. Skip anything already listed (match by URL). Also add any story
-   Li calls out for the demo project. Then `python3 pipeline.py notes-push`.
+7b. **Demo ideas** (0018): for published stories that introduce a concrete web API or platform feature (HTML/CSS/JS,
+   browser APIs, or React/Solid/etc. features) that could be shown in a small live demo, write
+   `data/runs/D/ideas.json`: a JSON list of `{feature, url, source_title, via, digest_date, story_id, why, demo_angle}`
+   (`feature` names the API, with `code` in backticks; `via` = the card's channel names joined with " / "; `why` = what
+   shipped or changed, facts from the title, snippets or article summary only; `demo_angle` = what a small demo would
+   show, and "note engine support at demo time" when support is partial). Also add any story Li calls out for the demo
+   project (`"added_via": "li"`). Then `python3 ideas.py add data/runs/D/ideas.json`: it skips URLs already in the
+   `demo_ideas` table and writes `data/demo_ideas.json` for step 8. With no new ideas, write `[]` and still run it.
+   `python3 ideas.py list` prints the table.
    (The digest now also carries `via`/`origin` per card, `source_suggestions` and the `tail` (0012); publish it exactly
    as printed. The tail makes the document about 30–45 KB larger; `thresholds.tail_max` caps it.)
 8. **Publish**: `db_get` `digests/D` (for ifVersion if it exists), then `db_write` op `set` at `digests/D` with the digest
-   JSON as the document. Copy it exactly as printed.
-9. **Commit**: no commit is needed for data (state is in D1, notes in R2, `data/` is gitignored). Only commit if you
+   JSON as the document. Copy it exactly as printed. Then `db_get` `demo_ideas/all` and `db_write` op `set` there with
+   the contents of `data/demo_ideas.json` (the page's "Ideas" view, 0018).
+9. **Commit**: no commit is needed for data (state and demo ideas are in D1, `data/` is gitignored). Only commit if you
    changed code/config: push it to a new `claude/` branch, never `main`, and say so in the report.
    **Follow-up replies**: if Li replies in the run's session saying they reacted to the digest (votes, opens),
    re-run step 2 right away (re-read `votes` and `events`, rewrite `feedback.json`, `sync-votes`, `interests`), then
    `state-push`, and report the new counts. Don't republish the digest.
    If Li replies asking to follow a source (a suggestion or a URL), use the `follow-source` skill.
+   If Li replies about a demo idea (add one, or mark one planned / built / dropped), use `ideas.py add` or
+   `ideas.py status IDEA_ID STATUS [--note TEXT]` (the id is in the first column of `ideas.py list --all`), then republish
+   `demo_ideas/all` from `data/demo_ideas.json` as in step 8.
 10. **Report**: one short message with the page link, the top 3 titles, and any step that failed or looked off
     (e.g. 0 items fetched, resolver failures, Feedbin or Cloudflare 401, a failed state-push). Add one line on
     sources: new sources to consider from step 3a (origin + feed), and from step 1a any new or unsubscribed sources

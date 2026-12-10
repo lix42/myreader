@@ -64,7 +64,9 @@ Everything below exists already for Li's account. This section is how to recreat
 **Cloudflare** (account id in `cloud.json`):
 - D1 database `myreader`, schema from `migrations/` (`python3 pipeline.py d1-migrate`). `0002_sources.sql` adds the
   source registry (0011); `python3 sources.py sync` fills it from Feedbin.
-- R2 bucket `myreader-notes`, object `demo-ideas.md`. Old versions are kept under `history/demo-ideas/`.
+- `0004_demo_ideas.sql` adds the FE demo ideas table (0018).
+- R2 bucket `myreader-notes`, object `demo-ideas.md`: the demo-ideas backlog before 0018, kept as an archive. Old
+  versions are under `history/demo-ideas/`.
 - An API token (custom token, this account only) with **Account → D1 → Edit** and
   **Account → Workers R2 Storage → Edit**. New ids go in `cloud.json`.
 
@@ -96,7 +98,7 @@ You are in a fresh cloud session (environment TechDaily) with the lix42/myreader
 missing from the checkout, the cloud code isn't merged into main yet: run
 `git fetch origin claude/quirky-edison-seqxyf && git checkout claude/quirky-edison-seqxyf` first.
 
-Read CLAUDE.md, then open RUNBOOK.md and follow it step by step, starting at step 0 (state-pull, notes-pull). Run
+Read CLAUDE.md, then open RUNBOOK.md and follow it step by step, starting at step 0 (state-pull). Run
 shell steps in the repo checkout. The digest page is https://claude.ai/artifact/KASwug8xk5Z9uivqkZsfs7. Read and
 write its database (digests, votes, events) with the ArtifactData tool, exactly as the runbook says.
 

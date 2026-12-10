@@ -23,6 +23,7 @@ The page and the pipeline only meet in the page's database. Keep these shapes, o
 | `digests` | `YYYY-MM-DD` | the run (RUNBOOK step 8) | `digest.json` from `finalize`: `{date, generated_at, since, sections: [{key, title, stories: [card]}], muted, stats}` |
 | `votes` | story id | the page | `{story_id, digest_date, title, url, vote: 1/-1/0, updatedAt}` |
 | `events` | `YYYY-MM-DD` | the page | `{date, opens: {story_id: ts}, seen: {story_id: ts}}` |
+| `demo_ideas` | `all` | the run (RUNBOOK step 8, 0018) | `ideas.py` export: `{updated_at, ideas: [{idea_id, feature, url, source_title, via, digest_date, story_id, why, demo_angle, status, note, added_at}]}`, newest first; `status` is `idea`, `planned`, `built` or `dropped`; text fields may hold Markdown inline code in backticks |
 
 A card is `{id, title, url, summary, area, impact_type, score, sources, tags, interest, interest_tag, hn: {points, url} | null,
 via, origin}` (0011): `via` = `[{name, kind: rss | newsletter | hn | lobsters | github}]` (github since 0013), the channels that surfaced the story;
@@ -41,5 +42,6 @@ Access rule: everyone with access reads, only the owner writes (`{"db": {"rules"
 
 Channel badges (RSS / NL / HN) and a "not followed" / "feed silent" marker per story, an "Everything else"
 section with the rest of the run (filter box, area chips, rank/newest sort, paged 60 at a time; `/` focuses the filter),
-and a "Sources to consider" list at the end. Date picker with previous/next, jump to the newest digest when the page regains focus, keyboard shortcuts
+and a "Sources to consider" list at the end. An "Ideas" view (`#ideas`, the header button) shows the FE demo ideas
+as a table with status filters (0018). Date picker with previous/next, jump to the newest digest when the page regains focus, keyboard shortcuts
 (`j`/`k` move, `h` or `s` like, `l` dislike, `o` or `v` open), vote toggles, opened stories dimmed, light and dark themes.

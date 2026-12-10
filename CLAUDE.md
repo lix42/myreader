@@ -24,13 +24,15 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
   (other projects' production data included). Never query, write or delete anything else. Never delete R2 objects
   or D1 rows by hand; `state-push` and `notes-push` are the only writers, plus `sources.py` for the `sources` and
   `source_suggestions` tables (0011), plus the fetcher Worker for `fetch_state` and `fetched_items` (0012) and the
-  `mail_bucket` R2 bucket (0016; its objects expire through the bucket's lifecycle rule).
+  `mail_bucket` R2 bucket (0016; its objects expire through the bucket's lifecycle rule), plus `ideas.py` for the
+  `demo_ideas` table (0018).
 - **The fetcher Worker (`fetcher/`, 0012) deploys from CI when a change to it merges to `main`** (0014), so merging is
   Li's go-ahead. Never run `wrangler deploy` by hand otherwise. D1 migrations stay manual and only when Li says so.
 - **The source registry lives in D1** (0011): every RSS feed and newsletter we collect, its status and cadence.
   Follow new sources with the `follow-source` skill, so Feedbin and the registry stay in step.
-- **Run state lives in D1, the demo-ideas backlog in R2** (0009). Cloud runs start with `state-pull` / `notes-pull`
-  and must `state-push` / `notes-push` before they end, or the run's state is lost. `demo-ideas.md` lives only in R2.
+- **Run state and the FE demo-ideas table live in D1** (0009, 0018). Cloud runs start with `state-pull` and must
+  `state-push` (and `ideas.py add`) before they end, or the run's state is lost. The old `demo-ideas.md` in R2 is
+  an archive since 0018; the page shows the table from `demo_ideas/all`.
 
 ## Working conventions
 - **Decisions**: a non-trivial change to scope, scoring, data or architecture gets a new record in
