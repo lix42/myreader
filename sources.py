@@ -16,6 +16,9 @@ data/sources.json and data/source_suggestions.json are local copies that extract
   dismiss ORIGIN_KEY   stop suggesting an origin
   confirm              click sign-up confirmations that arrived by email (0016) for newsletters Li follows or asked
                        to follow; others are listed for Li. After `sync`.
+  parse-check [--done SOURCE_ID VERDICT]
+                       each new newsletter's first issue: what extract makes of it, and its HTML saved for a manual
+                       comparison (RUNBOOK 3b). --done records the verdict on the sender's row.
 
 Feedbin: GET only, except `add`, which sends POST /v2/subscriptions.json for a feed Li asked to follow. The scheduled
 run uses sync and suggest only. Feeds and pages are fetched with GET; links that look like unsubscribe/share are skipped.
@@ -285,6 +288,7 @@ CONFIRM_TEXT = re.compile(r"\b(confirm|verify|activate|yes,? (subscribe|sign me 
 # CLAUDE.md: never follow unsubscribe, preference, share or account links. (skip_domains is a story filter, not this.)
 NEVER_URL = re.compile(r"unsubscribe|/unsub|opt-?out|preferences|manage|/share|sharer|/intent|/account|/profile|/settings|/login|/signin", re.I)
 NEVER_TEXT = re.compile(r"unsubscribe|preference|manage|opt.?out|not you|report|spam|account|log ?in|sign ?in", re.I)
+CONFIRM_SUBJECT = re.compile(r"confirm|verify|activate|double opt|opt-in|complete your (sign|subscription)|one more step", re.I)
 CONFIRMED_PAGE = re.compile(r"you('|’)re (now )?(subscribed|confirmed|in|all set)|subscription (is )?confirmed|confirmed|thank(s| you) for (subscribing|confirming)|welcome", re.I)
 
 def _domain(addr): return (addr or "").rsplit("@", 1)[-1].lower().removeprefix("www.")
@@ -355,6 +359,41 @@ def cmd_confirm():
     print(f"sources confirm: {len(done)} confirmed, {len(waiting)} for Li")
     for x in done: print("  confirmed:", x)
     for x in waiting: print("  for Li:", x)
+
+# ---------- first-issue parse check (0016) ----------
+def first_issues(rows, items):
+    """Newsletters received by email whose first real issue (not a sign-up confirmation) has not been parse-checked
+    yet -> [(row, item)]. `items` are fetched_items rows of kind newsletter, oldest first."""
+    out, seen = [], set()
+    for it in items:
+        r = rows.get(it["source_id"])
+        if not r or it["source_id"] in seen or "parse-checked" in (r.get("note") or ""): continue
+        if CONFIRM_SUBJECT.search(it.get("title") or ""): continue
+        seen.add(it["source_id"]); out.append((r, it))
+    return out
+
+def cmd_parse_check(a):
+    """List each new newsletter's first issue with what extract makes of it, and save its HTML for a manual read.
+    `parse-check --done SOURCE_ID VERDICT` records the check on the sender's row."""
+    cs = _cs()
+    rows = {r["source_id"]: r for r in load_sources(cs)}
+    if a[:1] == ["--done"] and len(a) >= 3:
+        r = rows[a[1]]; r["note"] = ((r.get("note") or "") + f" parse-checked {TODAY}: {' '.join(a[2:])}").strip()
+        save_sources([r], cs); print(f"parse-check: recorded for {r['title']}"); return
+    try: items = cs.query("SELECT * FROM fetched_items WHERE kind = 'newsletter' ORDER BY first_seen_at")
+    except SystemExit: items = []
+    todo = first_issues(rows, items)
+    if not todo: print("parse-check: no new newsletter to check"); return
+    os.makedirs(P("parsecheck"), exist_ok=True)
+    for r, it in todo:
+        body = cs.r2_get(f"mail/{it['first_seen_at'][:10]}/{it['item_id']}.html", bucket="mail") or ""
+        path = P("parsecheck", f"{it['item_id']}.html")
+        with open(path, "w") as f: f.write(body)
+        got, pending = pl.entry_items(pl.self_issue_entry(it, body), r.get("title") or "")
+        print(f"\n== {r['title']} ({r['source_id']}): {it.get('title')}\n   email HTML: {path}\n   web version: {it.get('url')}")
+        print(f"   extract: {len(got)} items, {len(pending)} links to resolve through a tracker")
+        for g in got:
+            print(f"   - [{g['kind']}] {g['title'][:100]} -> {g.get('raw_target') or g.get('url') or g['raw']}")
 
 def _title_key(t): return re.sub(r"[\W_]+", "", (t or "").lower())
 def cmd_sync():
@@ -660,4 +699,5 @@ if __name__ == "__main__":
     elif c == "add-newsletter": cmd_add_newsletter(a)
     elif c == "dismiss" and a: cmd_dismiss(a[0])
     elif c == "confirm": cmd_confirm()
+    elif c == "parse-check": cmd_parse_check(a)
     else: print(__doc__)

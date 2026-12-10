@@ -101,3 +101,12 @@ Date: 2026-12-08 · Status: accepted (Li, 2026-12-08), receiving on `n.xuli.dev`
   preference, share or account patterns; nothing else in the email is followed. A confirmation is handled once (noted
   on the sender's registry row), and a page that needs a form POST is left for Li.
 - This replaces "Li clicks it" above for followed newsletters only. The Worker still never follows links.
+
+## Amendment, 2026-12-10: the first issue of each new newsletter is checked by hand
+- Li asked for a regular check that the parser reads each newly subscribed newsletter right. Weekday run step 3b,
+  `sources.py parse-check`: for every sender received by email whose first real issue (not a confirmation) hasn't
+  been checked, it prints extract's result and saves the email HTML; the run's Claude reads the HTML, lists the story
+  links itself, compares, records the verdict on the sender's row (`parse-checked ...` in `note`) and reports it.
+  Mismatches get a parser fix with a test on a `claude/` branch. Later issues are not rechecked.
+- `entry_items` now accepts issues received by email (`self_issue_entry`, URL `self-newsletter:<item_id>`), which the
+  cutover task also needs.
