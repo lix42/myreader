@@ -6,7 +6,8 @@ newsletters, social) beyond the starting point.
 
 **Status: v0.** Feedbin (RSS + newsletters) plus Hacker News and Lobsters are the inputs. A weekday scheduled Claude
 task runs the pipeline in a claude.ai cloud session and publishes the digest to a claude.ai artifact page with
-per-story 👍/👎. Run state lives in Cloudflare D1 and the demo-ideas backlog in R2 (0009), so no local machine is needed.
+per-story 👍/👎. Run state and the FE demo-ideas table live in Cloudflare D1 (0009, 0018), so no local machine is needed. The digest
+page shows the demo ideas as a table under "Ideas".
 
 ## How a run works
 
@@ -59,7 +60,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 ## Running by hand
 
 ```
-python3 pipeline.py state-pull     # restore run state from D1 (and notes-pull for demo-ideas.md)
+python3 pipeline.py state-pull     # restore run state from D1
 python3 pipeline.py fetch
 python3 sources.py sync            # Feedbin subscriptions -> source registry (D1), data/sources.json
 python3 pipeline.py extract        # repeat while it says "re-run extract"
@@ -69,7 +70,8 @@ python3 pipeline.py releases      # GitHub releases watchlist (0013)
 python3 pipeline.py candidates     # → data/runs/<date>/candidates.json
 # write data/runs/<date>/llm.json (classification; see RUNBOOK step 6)
 python3 pipeline.py finalize       # → data/runs/<date>/digest.json
-python3 pipeline.py state-push     # save changed state rows to D1 (and notes-push)
+python3 pipeline.py state-push     # save changed state rows to D1
+python3 ideas.py add data/runs/<date>/ideas.json   # new FE demo ideas -> D1 demo_ideas (RUNBOOK 7b, 0018)
 ```
 
 Requires Python 3.10+, stdlib only, except `reader.py` (`pip install -r requirements.txt`, `ANTHROPIC_API_KEY`). Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys; `CLOUDFLARE_API_TOKEN` or `cloudflare.env` for D1/R2 (cloud runs get both from environment network secrets)
