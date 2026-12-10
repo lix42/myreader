@@ -166,3 +166,48 @@ def test_merge_self_newsletters_registers_and_refreshes():
     assert so.merge_self_newsletters(rows, [st2]) == []
     assert rows[sid]["title"] == "JSW" and rows[sid]["last_entry_at"] == "2026-12-10T16:30:00Z"
     assert so.merge_self_newsletters(rows, [st]) == [] and rows[sid]["last_entry_at"] == "2026-12-10T16:30:00Z"
+
+
+FEEDBIN_ROWS = [
+    {"kind": "newsletter", "channel": "feedbin", "status": "active", "title": "Node Weekly",
+     "feed_url": "http://cooperpress.com?" + "a" * 40, "origin_key": None},
+    {"kind": "newsletter", "channel": "feedbin", "status": "active", "title": "Bytes",
+     "feed_url": "http://ui.dev?" + "b" * 40, "origin_key": "bytes.dev"},
+    {"kind": "newsletter", "channel": "feedbin", "status": "unsubscribed", "title": "Old Letter",
+     "feed_url": "http://old.example?" + "c" * 40, "origin_key": None},
+    {"kind": "newsletter", "channel": "self", "status": "unchecked", "title": "Spam Weekly", "feed_url": "mailto:x@spam.example"},
+    {"kind": "newsletter", "channel": "li", "status": "pending", "title": "The Pragmatic Engineer",
+     "feed_url": None, "origin_key": "newsletter.pragmaticengineer.com"},
+]
+
+
+@pytest.mark.parametrize("meta, want", [
+    ({"name": "Node Weekly", "from": "node@cooperpress.com"}, "Node Weekly"),  # name
+    ({"name": "Cooperpress", "from": "frontend@cooperpress.com"}, "Node Weekly"),  # sender domain
+    ({"name": "The Pragmatic Engineer", "from": "pragmaticengineer@substack.com"}, "The Pragmatic Engineer"),  # pending
+    ({"name": "Someone", "from": "x@substack.com", "list_id": "newsletter.pragmaticengineer.com"}, "The Pragmatic Engineer"),
+    ({"name": "Random Substack", "from": "random@substack.com"}, None),  # shared host alone never matches
+    ({"name": "Spam Weekly", "from": "x@spam.example"}, None),  # only its own self row: not followed
+    ({"name": "Old Letter", "from": "a@old.example"}, None),  # unsubscribed
+])
+def test_confirm_match(src_cfg, meta, want):
+    r = so.confirm_match(meta, FEEDBIN_ROWS)
+    assert (r and r["title"]) == want
+
+
+def test_confirm_link_picks_the_confirm_link_only():
+    body = ('<a href="https://nodeweekly.com/unsubscribe/x">Unsubscribe</a>'
+            '<a href="https://nodeweekly.com/prefs">Confirm your preferences</a>'
+            '<a href="http://insecure.example/confirm">Confirm</a>'
+            '<a href="https://nodeweekly.com/letmein/abc&amp;x=1">Click here to <b>confirm</b> your subscription</a>')
+    assert so.confirm_link(body) == "https://nodeweekly.com/letmein/abc&x=1"
+    assert so.confirm_link('<pre><a href="https://substack.com/confirm?token=t">https://substack.com/confirm?token=t</a></pre>') \
+        == "https://substack.com/confirm?token=t"
+    assert so.confirm_link('<a href="https://x.example/read">Read the issue</a>') is None
+
+
+def test_confirmed_page():
+    assert so.confirmed_page("<h1>You're subscribed!</h1>")
+    assert so.confirmed_page("<p>Subscription confirmed</p>")
+    assert not so.confirmed_page('<form method="post"><button>Confirm subscription</button></form>')
+    assert not so.confirmed_page("<p>Something went wrong</p>")

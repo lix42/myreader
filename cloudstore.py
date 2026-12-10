@@ -94,11 +94,12 @@ def migrate(mdir=os.path.join(HERE, "migrations")):
     return applied
 
 # ---------- R2 (Markdown notes) ----------
-def _obj(key): return f"/r2/buckets/{CFG['r2_bucket']}/objects/{urllib.parse.quote(key)}"
+def _obj(key, bucket=None): return f"/r2/buckets/{bucket or CFG['r2_bucket']}/objects/{urllib.parse.quote(key)}"
 
-def r2_get(key):
-    b = _req("GET", _obj(key), raw=True)
-    return None if b is None else b.decode()
+def r2_get(key, bucket=None):
+    """Notes bucket by default; `bucket="mail"` reads the fetcher's newsletter bucket (0016), read-only."""
+    b = _req("GET", _obj(key, CFG["mail_bucket"] if bucket == "mail" else None), raw=True)
+    return None if b is None else b.decode("utf-8", "replace")
 
 def r2_put(key, text, ctype="text/markdown; charset=utf-8"):
     _req("PUT", _obj(key), text.encode(), ctype=ctype, raw=True)

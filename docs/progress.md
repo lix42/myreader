@@ -73,3 +73,10 @@ How each task is actually being carried out. One `##` section per task; append e
 **Updated:** 2026-12-08
 
 - 2026-12-08: filed. Goal: pipeline.py fetch reads self-received issues from fetched_items + R2 in Feedbin's entry shape; confirm strip on the page; stop forwarding
+
+## link-pending-self-newsletters
+
+**Status:** not started
+**Updated:** 2026-12-10
+
+- 2026-12-10: filed. Goal: add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters
