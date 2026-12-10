@@ -106,3 +106,15 @@ def test_essay_newsletter_is_one_post_with_its_clean_url_and_text(registry):
     assert post["url"] == pl.canon("https://bytebytego.substack.com/p/the-full-spectrum")
     assert "͏" not in post["snippet"] and "­" not in post["snippet"]
     assert "Strong, causal and eventual consistency." in post["snippet"]
+
+
+def test_layout_table_links_get_their_own_titles(registry):
+    # Web Tools Weekly: one table cell holds a whole section, so every link shares one block
+    content = ("<table><tr><td>CSS Tools "
+               "<a href='https://t.example/1'>Alloy</a> — A stylesheet for HTML your server renders. "
+               "<a href='https://t.example/2'>Ambient CSS</a> — A physics-based lighting system for CSS."
+               "</td></tr></table>")
+    e = {"id": 4, "feed_id": 5, "url": "https://newsletters.feedbinusercontent.com/y.html", "title": "Web Tools #699",
+         "content": content, "created_at": "2026-12-10T00:00:00Z"}
+    items, _ = pl.entry_items(e, "Web Tools Weekly")
+    assert [i["title"][:24] for i in items] == ["Alloy — A stylesheet for", "Ambient CSS — A physics-"]
