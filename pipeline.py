@@ -258,6 +258,11 @@ def entry_snippet(e):
     of the content is used when it says more. Enough for a 2-3 sentence summary (0015); it stays in local data only."""
     summ, body = plain(e.get("summary")), plain(e.get("content"))
     return (body if len(body) > len(summ) else summ)[:SNIPPET_CHARS]
+def block_title(atext, block):
+    """Title for a link with short anchor text: the block's text from the anchor on. Layout-table newsletters (Web Tools
+    Weekly) put a whole section in one block, so the block's start would give every link in it the same title."""
+    i = block.find(atext) if atext else -1
+    return (block[i:] if i >= 0 else block)[:140] or atext
 def entry_items(e, feed_title):
     tier = tier_of(feed_title, e.get("feed_id"))
     if tier == "ignore": return [], []
@@ -278,7 +283,7 @@ def entry_items(e, feed_title):
         href = html.unescape(href or "")
         if not href.startswith("http") or href in seen or skip_text(atext) or skip_url(href): continue
         seen.add(href)
-        title = atext if len(atext.split()) >= 4 else (block[:140] or atext)
+        title = atext if len(atext.split()) >= 4 else block_title(atext, block)
         if len(title) < 12: continue
         it = dict(base, raw=href, title=title, snippet=block[:SNIPPET_CHARS], kind="newsletter_link", newsletter=e.get("title"))
         dec = decode_tracker(href)
