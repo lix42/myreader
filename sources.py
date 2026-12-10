@@ -14,11 +14,13 @@ data/sources.json and data/source_suggestions.json are local copies that extract
   add-newsletter TITLE SIGNUP_URL --tier T [--note TEXT]
                        register a newsletter as pending; `sync` links it when its first email reaches Feedbin
   dismiss ORIGIN_KEY   stop suggesting an origin
+  confirm              click sign-up confirmations that arrived by email (0016) for newsletters Li follows or asked
+                       to follow; others are listed for Li. After `sync`.
 
 Feedbin: GET only, except `add`, which sends POST /v2/subscriptions.json for a feed Li asked to follow. The scheduled
 run uses sync and suggest only. Feeds and pages are fetched with GET; links that look like unsubscribe/share are skipped.
 """
-import email.utils, hashlib, json, os, re, statistics, sys, time, urllib.error, urllib.parse, urllib.request
+import email.utils, hashlib, html, json, os, re, statistics, sys, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -277,6 +279,82 @@ def merge_self_newsletters(rows, states):
         last = st.get("last_entry_at")
         if last and (not r.get("last_entry_at") or to_dt(last) > to_dt(r["last_entry_at"])): r["last_entry_at"] = last
     return added
+
+# ---------- sign-up confirmations (0016) ----------
+CONFIRM_TEXT = re.compile(r"\b(confirm|verify|activate|yes,? (subscribe|sign me up|i want)|complete (my|your) (subscription|sign.?up))", re.I)
+# CLAUDE.md: never follow unsubscribe, preference, share or account links. (skip_domains is a story filter, not this.)
+NEVER_URL = re.compile(r"unsubscribe|/unsub|opt-?out|preferences|manage|/share|sharer|/intent|/account|/profile|/settings|/login|/signin", re.I)
+NEVER_TEXT = re.compile(r"unsubscribe|preference|manage|opt.?out|not you|report|spam|account|log ?in|sign ?in", re.I)
+CONFIRMED_PAGE = re.compile(r"you('|’)re (now )?(subscribed|confirmed|in|all set)|subscription (is )?confirmed|confirmed|thank(s| you) for (subscribing|confirming)|welcome", re.I)
+
+def _domain(addr): return (addr or "").rsplit("@", 1)[-1].lower().removeprefix("www.")
+
+def confirm_match(meta, rows):
+    """A sign-up confirmation (the fetcher's fetch_state meta) -> the registry newsletter Li follows or asked to follow
+    (0016). Matches the sender's name to the title, or its domain to the Feedbin sender domain or the sign-up page's
+    origin. Shared mail hosts (substack.com, ...) only match by name or List-Id. None means Li never asked for it."""
+    name = _title_key(meta.get("name") or "")
+    dom = _domain(meta.get("from") or meta.get("sender"))
+    lid = (meta.get("list_id") or "").lower()
+    shared = is_mail_host(dom) or not dom
+    for r in rows:
+        if r.get("kind") != "newsletter" or r.get("channel") == "self": continue
+        if r.get("status") not in ("pending", "active", "slow", "dormant", "unchecked"): continue
+        rk = _title_key(r.get("title"))
+        if name and rk and min(len(name), len(rk)) >= 5 and (name in rk or rk in name): return r
+        hosts = {urllib.parse.urlsplit(r.get("feed_url") or "").netloc.lower().removeprefix("www."),
+                 (r.get("origin_key") or "").split("/")[0].lower().removeprefix("www.")} - {""}
+        for h in hosts:
+            if lid and (lid == h or lid.endswith("." + h)): return r
+            if not shared and not is_mail_host(h) and (dom == h or dom.endswith("." + h)): return r
+    return None
+
+def confirm_link(body):
+    """The one link in a sign-up confirmation that confirms it, or None. Never an unsubscribe, preference or account
+    link (CLAUDE.md newsletter rule), and only https."""
+    for href, text in re.findall(r"<a\b[^>]*\bhref\s*=\s*[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)</a\s*>", body or "", re.I):
+        href = html.unescape(href).strip(); text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
+        if not href.lower().startswith("https://") or NEVER_URL.search(href): continue
+        if NEVER_TEXT.search(text) or NEVER_TEXT.search(urllib.parse.urlsplit(href).path): continue
+        if CONFIRM_TEXT.search(text) or CONFIRM_TEXT.search(urllib.parse.urlsplit(href).path): return href
+    return None
+
+def confirmed_page(body):
+    text = " ".join(html.unescape(re.sub(r"<(script|style)[\s\S]*?</\1>|<[^>]+>", " ", body or "")).split())
+    return bool(CONFIRMED_PAGE.search(text)) and not re.search(r"<form\b[^>]*method=[\"']?post", body or "", re.I)
+
+def cmd_confirm():
+    """Click the confirm link of sign-up confirmations for newsletters Li follows or asked to follow (0016). Others
+    are printed for the report, never clicked. Each confirmation is handled once (noted on the sender's row)."""
+    cs = _cs()
+    rows = {r["source_id"]: r for r in load_sources(cs)}
+    try: states = cs.query("SELECT source_id, meta FROM fetch_state WHERE kind = 'newsletter' AND meta LIKE '%\"confirm\"%'")
+    except SystemExit: states = []
+    changed: list[dict[str, Any]] = []; done: list[str] = []; waiting: list[str] = []
+    for st in states:
+        meta = json.loads(st["meta"] or "{}"); c = meta.get("confirm") or {}
+        me = rows.get(st["source_id"])
+        if not c.get("item_id") or not me or c["item_id"] in (me.get("note") or ""): continue
+        label = f"{meta.get('name') or meta.get('sender')}: {c.get('subject')}"
+        match = confirm_match(meta, rows.values())
+        if not match:
+            waiting.append(label + " (sender not followed; Li confirms it by hand if wanted)"); continue
+        body = cs.r2_get(f"mail/{(c.get('at') or '')[:10]}/{c['item_id']}.html", bucket="mail")
+        link = confirm_link(body)
+        outcome = "no confirm link found"
+        if link:
+            try:
+                req = urllib.request.Request(link, headers=pl.UA)
+                with urllib.request.urlopen(req, timeout=20) as resp: page = resp.read(MAX_BYTES).decode("utf-8", "replace")
+                outcome = "confirmed" if confirmed_page(page) else "opened, but the page didn't say confirmed"
+            except (urllib.error.URLError, TimeoutError, ValueError) as e: outcome = f"failed: {e}"
+        if outcome == "confirmed" or not link:
+            me["note"] = ((me.get("note") or "") + f" sign-up {outcome} {TODAY} ({c['item_id']})").strip(); changed.append(me)
+        (done if outcome == "confirmed" else waiting).append(f"{label} -> {outcome} (matches {match.get('title')})")
+    if changed: save_sources(changed, cs)
+    print(f"sources confirm: {len(done)} confirmed, {len(waiting)} for Li")
+    for x in done: print("  confirmed:", x)
+    for x in waiting: print("  for Li:", x)
 
 def _title_key(t): return re.sub(r"[\W_]+", "", (t or "").lower())
 def cmd_sync():
@@ -581,4 +659,5 @@ if __name__ == "__main__":
     elif c == "add": cmd_add(a)
     elif c == "add-newsletter": cmd_add_newsletter(a)
     elif c == "dismiss" and a: cmd_dismiss(a[0])
+    elif c == "confirm": cmd_confirm()
     else: print(__doc__)

@@ -90,3 +90,14 @@ Date: 2026-12-08 · Status: accepted (Li, 2026-12-08), receiving on `n.xuli.dev`
 - Built (PR after #11): `fetcher/src/channels/email.ts` (parsing, pure), `fetcher/src/mail.ts` (forward, store),
   `sources.py merge_self_newsletters` (registry rows from the fetcher's newsletter `fetch_state`), `selffetch.py
   status` (email section). Setup steps are in `fetcher/README.md`.
+
+## Amendment, 2026-12-10: sign-up confirmations for followed newsletters are clicked by the run
+- Li asked for sign-ups to be confirmed for them, now and later. The weekday run gets step 1b, `sources.py confirm`:
+  for each confirmation the receiver flagged, it clicks the confirm link **only** when the sender matches a newsletter
+  Li follows (a live registry newsletter) or asked to follow (a `pending` row from `follow-source`), by name, sender
+  domain or List-Id. Shared mail hosts (substack.com, ...) never match on domain alone.
+- Any other sender is listed in the run report for Li and never clicked, so signing the address up for spam doesn't
+  get it confirmed. The link chosen must be https, read as a confirm link, and match none of the unsubscribe,
+  preference, share or account patterns; nothing else in the email is followed. A confirmation is handled once (noted
+  on the sender's registry row), and a page that needs a form POST is left for Li.
+- This replaces "Li clicks it" above for followed newsletters only. The Worker still never follows links.

@@ -14,6 +14,10 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 1a. **Sources** (0011): `python3 sources.py sync` (Feedbin subscriptions → the D1 registry, activity, and
    `data/sources.json`, which extract reads for tiers). If it fails, report it and continue: the digest still works,
    only registry tiers and origin markers are missing.
+1b. **Newsletter sign-ups** (0016): `python3 sources.py confirm`. It clicks the confirm link of sign-up confirmations
+   that reached the newsletter address, but only for newsletters Li follows or asked to follow (`follow-source`).
+   Never click any other link in a newsletter yourself. Senders it lists "for Li" go in the report so Li can confirm
+   them by hand if wanted. If it fails, report it and continue.
 2. **Sync feedback** (0006, 0007): `db_query` the page's `votes` collection (ordered by `updatedAt`, limit 1000) and the
    `events` collection (documents are per digest date with `opens` and `seen` maps; read all of them, limit 100). Write
    `{"votes": [{id, data}...], "events": [{id, data}...]}` to `data/runs/D/feedback.json` (`mkdir -p` first; use a python
@@ -74,7 +78,8 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 10. **Report**: one short message with the page link, the top 3 titles, and any step that failed or looked off
     (e.g. 0 items fetched, resolver failures, Feedbin or Cloudflare 401, a failed state-push). Add one line on
     sources: new sources to consider from step 3a (origin + feed), and from step 1a any new or unsubscribed sources
-    and newsletters that arrived. Say "To follow one, reply: follow <feed>".
+    and newsletters that arrived, and from step 1b the sign-ups confirmed or waiting for Li. Say "To follow one,
+    reply: follow <feed>".
 
 ## On request (not part of the daily run)
 - **Follow a source / what do we follow**: the `follow-source` skill (`sources.py lookup`, `add`, `add-newsletter`,
