@@ -118,3 +118,11 @@ def test_layout_table_links_get_their_own_titles(registry):
          "content": content, "created_at": "2026-12-10T00:00:00Z"}
     items, _ = pl.entry_items(e, "Web Tools Weekly")
     assert [i["title"][:24] for i in items] == ["Alloy — A stylesheet for", "Ambient CSS — A physics-"]
+
+
+def test_self_received_issue_is_extracted_like_a_feedbin_newsletter(registry):
+    item = {"item_id": "i_1", "source_id": "s_x", "title": "Issue 1", "snippet": "s", "published": "2026-12-10T00:00:00Z",
+            "first_seen_at": "2026-12-10T01:00:00Z"}
+    body = "<p><a href='https://example.com/long-read'>A long read about the web platform in 2026</a></p>"
+    items, _ = pl.entry_items(pl.self_issue_entry(item, body), "Some Newsletter")
+    assert [(i["kind"], i["raw"]) for i in items] == [("newsletter_link", "https://example.com/long-read")]

@@ -258,6 +258,15 @@ def entry_snippet(e):
     of the content is used when it says more. Enough for a 2-3 sentence summary (0015); it stays in local data only."""
     summ, body = plain(e.get("summary")), plain(e.get("content"))
     return (body if len(body) > len(summ) else summ)[:SNIPPET_CHARS]
+SELF_NEWSLETTER = "self-newsletter:"  # entry URL of an issue the fetcher received by email (0016)
+def is_newsletter_entry(e):
+    u = e.get("url") or ""
+    return "newsletters.feedbinusercontent.com" in u or u.startswith(SELF_NEWSLETTER)
+def self_issue_entry(item, body):
+    """A fetched_items newsletter row and its stored HTML -> an entry in Feedbin's shape, for entry_items (0016)."""
+    return {"id": item["item_id"], "feed_id": item["source_id"], "url": SELF_NEWSLETTER + item["item_id"],
+            "title": item.get("title") or "", "content": body or "", "summary": item.get("snippet") or "",
+            "published": item.get("published"), "created_at": item["first_seen_at"]}
 def block_title(atext, block):
     """Title for a link with short anchor text: the block's text from the anchor on. Layout-table newsletters (Web Tools
     Weekly) put a whole section in one block, so the block's start would give every link in it the same title."""
@@ -268,7 +277,7 @@ def entry_items(e, feed_title):
     if tier == "ignore": return [], []
     pub = publisher_of(feed_title); published = e.get("published") or e["created_at"]
     base = {"entry_id": e["id"], "feed_id": e.get("feed_id"), "feed": feed_title, "publisher": pub, "tier": tier, "published": published}
-    if "newsletters.feedbinusercontent.com" not in (e.get("url") or ""):
+    if not is_newsletter_entry(e):
         u = canon(e.get("url") or "")
         if not u: return [], []
         return [dict(base, raw=e["url"], url=u, title=(e.get("title") or "").strip(), snippet=entry_snippet(e), kind="post")], []

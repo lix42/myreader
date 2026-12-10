@@ -26,6 +26,13 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 3. **Extract**: `python3 pipeline.py extract`. Repeat while it says "re-run extract".
 3a. **Source suggestions** (0011): `python3 sources.py suggest`. Liked or opened stories whose site no live source
    covers get a feed lookup. New ones are printed for the report. It never subscribes. If it fails, report it and continue.
+3b. **First-issue parse check** (0016): `python3 sources.py parse-check`. For each newsletter received by email whose
+   first issue hasn't been checked, it prints what extract makes of the issue and saves the email's HTML. Read that
+   HTML yourself and list the story links a reader would click (skip ads, sponsors, social and account links), then
+   compare with extract's list: missing stories, wrong titles, wrong targets, junk. Record the verdict with
+   `python3 sources.py parse-check --done <source_id> "<ok | what was wrong>"`. Report each check in one line, and
+   for a mismatch push a parser fix with a test to a new `claude/` branch (step 9). Only the first issue per
+   newsletter is checked. Reading the saved HTML is fine; never open a link in it.
 4. **Signals**: `python3 pipeline.py signals`
 4a. **Releases** (0013): `python3 pipeline.py releases` (stable releases of the `watchlist.json` repos from GitHub).
    If it fails, report it and continue.
@@ -72,7 +79,8 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 10. **Report**: one short message with the page link, the top 3 titles, and any step that failed or looked off
     (e.g. 0 items fetched, resolver failures, Feedbin or Cloudflare 401, a failed state-push). Add one line on
     sources: new sources to consider from step 3a (origin + feed), and from step 1a any new or unsubscribed sources
-    and newsletters that arrived, and from step 1b the sign-ups confirmed or waiting for Li. Say "To follow one,
+    and newsletters that arrived, from step 1b the sign-ups confirmed or waiting for Li, and from step 3b each
+    first-issue parse check (ok, or what was wrong). Say "To follow one,
     reply: follow <feed>".
 
 ## On request (not part of the daily run)

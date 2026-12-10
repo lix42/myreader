@@ -211,3 +211,16 @@ def test_confirmed_page():
     assert so.confirmed_page("<p>Subscription confirmed</p>")
     assert not so.confirmed_page('<form method="post"><button>Confirm subscription</button></form>')
     assert not so.confirmed_page("<p>Something went wrong</p>")
+
+
+def test_first_issues_skips_confirmations_and_checked_senders():
+    rows = {"s_a": {"source_id": "s_a", "title": "A", "note": None},
+            "s_b": {"source_id": "s_b", "title": "B", "note": "parse-checked 2026-12-10: ok"}}
+    items = [
+        {"source_id": "s_a", "item_id": "i_1", "title": "Confirm your newsletter subscriptions"},
+        {"source_id": "s_a", "item_id": "i_2", "title": "A #1: first issue"},
+        {"source_id": "s_a", "item_id": "i_3", "title": "A #2"},
+        {"source_id": "s_b", "item_id": "i_4", "title": "B #9"},
+        {"source_id": "s_unknown", "item_id": "i_5", "title": "not registered yet"},
+    ]
+    assert [(r["source_id"], it["item_id"]) for r, it in so.first_issues(rows, items)] == [("s_a", "i_2")]
