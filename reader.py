@@ -65,12 +65,19 @@ def article_text(page: str, limit: int) -> str:
         if len(t) >= 500 or k == "body": return t[:limit]
     return ""
 
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects, but never into a link that skip_url refuses (an unsubscribe or preference page)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if pl.skip_url(newurl): raise urllib.error.HTTPError(newurl, 451, "redirect to a skipped URL", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+OPENER = urllib.request.build_opener(SafeRedirect)
+
 def fetch_page(url: str) -> tuple[str | None, str | None]:
     """GET a page. Returns (html, None) or (None, error kind). Only text/html, capped at max_bytes."""
     if pl.skip_url(url): return None, "skipped_url"
     req = urllib.request.Request(url, headers={**pl.UA, "Accept": "text/html,application/xhtml+xml"})
     try:
-        with urllib.request.urlopen(req, timeout=CFG.get("fetch_timeout_s", 15)) as r:
+        with OPENER.open(req, timeout=CFG.get("fetch_timeout_s", 15)) as r:
             ctype = r.headers.get("Content-Type", "")
             if "html" not in ctype.lower(): return None, "not_html"
             body = r.read(CFG.get("max_bytes", 3_000_000))

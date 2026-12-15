@@ -204,6 +204,9 @@ def test_confirm_link_picks_the_confirm_link_only():
     assert so.confirm_link('<pre><a href="https://substack.com/confirm?token=t">https://substack.com/confirm?token=t</a></pre>') \
         == "https://substack.com/confirm?token=t"
     assert so.confirm_link('<a href="https://x.example/read">Read the issue</a>') is None
+    # Cooperpress footers: never the leave or edit-subscription link, even when its wording looks like a confirm
+    assert so.confirm_link('<a href="https://nodeweekly.com/leave/abc">Confirm: stop getting this newsletter</a>'
+                           '<a href="https://nodeweekly.com/edit_subscription/abc">Verify and change your email</a>') is None
 
 
 def test_confirmed_page():
