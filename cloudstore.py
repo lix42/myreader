@@ -6,7 +6,7 @@ Token, in order: CLOUDFLARE_API_TOKEN env var, cloudflare.env next to this scrip
 else a placeholder that the cloud session's network proxy replaces with the saved secret. Never printed.
 IDs (not secrets) live in cloud.json. MYREADER_D1_ID overrides the database id (tests).
 """
-import json, os, random, time, urllib.error, urllib.parse, urllib.request
+import http.client, json, math, os, random, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -16,9 +16,12 @@ API = "https://api.cloudflare.com/client/v4/accounts/" + CFG["account_id"]
 D1_ID = os.environ.get("MYREADER_D1_ID") or CFG["d1_database_id"]
 MAX_PARAMS = 100  # D1 limit on bound parameters per statement
 WORKERS = 3       # parallel statements for bulk writes (independent upserts/deletes)
-RETRY_CODES = (429, 500, 502, 503, 504)  # 429 code 971 is Cloudflare's API throttle, also hit on shared egress IPs
-RETRY_BUDGET = 100  # seconds of waiting per request before giving up; a step must fit about 150 s
-_sleep = time.sleep  # tests replace it
+RETRY_CODES = (429, 502, 503, 504)  # 429 code 971 is Cloudflare's API throttle, also hit on shared egress IPs
+RETRY_500 = 2       # a 500 may be a deterministic statement error, so only a couple of retries
+RETRY_BUDGET = 90   # seconds from the first retry until this process stops retrying; a step must fit about 150 s
+TIMEOUT = 30        # seconds per attempt
+_sleep, _clock = time.sleep, time.monotonic  # tests replace them
+_deadline = None    # set at the first retry of the process, shared by every request and worker thread
 
 def _token():
     t = os.environ.get("CLOUDFLARE_API_TOKEN")
@@ -30,39 +33,55 @@ def _token():
     return t or "proxy-injected"
 
 def _retry_wait(attempt, retry_after=None):
-    """Seconds to wait before retry `attempt` (1-based): Retry-After when given, else exponential with jitter."""
+    """Seconds to wait before retry `attempt` (1-based): Retry-After (plus jitter, so worker threads don't wake
+    together) when it is a finite number of seconds, else exponential backoff with jitter."""
     try:
-        if retry_after is not None: return min(max(float(retry_after), 1.0), 60.0)
-    except ValueError: pass
+        v = float(retry_after) if retry_after is not None else math.nan
+    except ValueError:
+        v = math.nan
+    if math.isfinite(v): return max(v, 1.0) * random.uniform(1.0, 1.2)
     return min(2.0 ** attempt, 30.0) * random.uniform(0.75, 1.25)
 
-def _req(method, path, body=None, ctype="application/json", raw=False):
+def _may_retry(wait):
+    """True (after sleeping `wait`) while the process-wide retry deadline allows it."""
+    global _deadline
+    if _deadline is None: _deadline = _clock() + RETRY_BUDGET
+    if _clock() + wait > _deadline: return False
+    _sleep(wait); return True
+
+def _req(method, path, body=None, ctype="application/json", raw=False, retry=True):
+    """One API call. Retries throttling, 5xx and network errors with backoff (all writes are upserts, keyed deletes or
+    R2 puts, so a repeat is safe); pass retry=False for statements that aren't (migrations)."""
     data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
     req = urllib.request.Request(API + path, data=data, method=method, headers={
         "Authorization": "Bearer " + _token(), "Content-Type": ctype, "User-Agent": "myreader/0.1"})
-    waited, attempt = 0.0, 0
+    where = f"{method} {path.split('?')[0]}"
+    attempt = 0
     while True:
+        attempt += 1
+        tries = f" after {attempt} tries" if attempt > 1 else ""
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 out = r.read()
                 return out if raw else json.loads(out)
         except urllib.error.HTTPError as e:
             if raw and e.code == 404: return None
             msg = e.read()[:400].decode(errors="replace")
-            attempt += 1
-            wait = _retry_wait(attempt, e.headers.get("Retry-After") if e.headers else None)
-            if e.code in RETRY_CODES and waited + wait <= RETRY_BUDGET:
-                _sleep(wait); waited += wait; continue
+            again = e.code in RETRY_CODES or (e.code == 500 and attempt <= RETRY_500)
+            if retry and again and _may_retry(_retry_wait(attempt, e.headers.get("Retry-After") if e.headers else None)):
+                continue
             hint = " (set CLOUDFLARE_API_TOKEN or cloudflare.env for local runs)" if e.code in (401, 403) else ""
-            tries = f" after {attempt} tries" if attempt > 1 else ""
-            raise SystemExit(f"Cloudflare HTTP {e.code} on {method} {path.split('?')[0]}{tries}{hint}: {msg}")
+            raise SystemExit(f"Cloudflare HTTP {e.code} on {where}{tries}{hint}: {msg}")
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+            if retry and _may_retry(_retry_wait(attempt)): continue
+            raise SystemExit(f"Cloudflare network error on {where}{tries}: {type(e).__name__}")
 
 # ---------- D1 ----------
-def query(sql, params=None):
+def query(sql, params=None, retry=True):
     """One statement with params, or several ;-separated statements without. Returns the last result's rows."""
     body = {"sql": sql}
     if params: body["params"] = params
-    r = _req("POST", f"/d1/database/{D1_ID}/query", body)
+    r = _req("POST", f"/d1/database/{D1_ID}/query", body, retry=retry)
     if not r.get("success"): raise SystemExit(f"D1 error: {r.get('errors')}")
     return (r["result"][-1].get("results") or []) if r.get("result") else []
 
@@ -104,7 +123,7 @@ def migrate(mdir=os.path.join(HERE, "migrations")):
         v = int(f.split("_", 1)[0])
         if v in done: continue
         sql = "\n".join(l for l in open(os.path.join(mdir, f)) if not l.lstrip().startswith("--"))
-        query(sql)
+        query(sql, retry=False)  # DDL isn't safe to repeat if a lost response hid a commit
         query("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
               [v, f, datetime.now(timezone.utc).isoformat(timespec="seconds")])
         applied.append(f)

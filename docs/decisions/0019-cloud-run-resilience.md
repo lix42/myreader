@@ -13,10 +13,13 @@ Date: 2026-12-15 · Status: accepted. Amends 0009 (D1 client) and 0017 (where th
   endpoint, which the SDK would pick up.
 
 ## Decision
-- `cloudstore._req` retries 429 and 5xx with exponential backoff and jitter (2 s, 4 s, 8 s … capped at 30 s),
-  honouring `Retry-After`, up to `RETRY_BUDGET` (100 s) of waiting per request, so a step still fits its ~150 s call.
-  401/403 and other errors still fail at once. Every write is an upsert, a keyed delete or an R2 put, so a retry is
-  safe. Parallel bulk statements drop from 6 to 3.
+- `cloudstore._req` retries 429, 502–504 and network errors with exponential backoff and jitter (2 s, 4 s, 8 s …
+  capped at 30 s), honouring a numeric `Retry-After` (with jitter, so worker threads don't wake together). A 500 is
+  retried twice at most, since it may be a statement error. All retries share one wall-clock deadline per process
+  (`RETRY_BUDGET`, 90 s from the first retry) and each attempt times out after 30 s, so a step still fits its ~150 s
+  call and fails with "after N tries" rather than being killed. 401/403 fail at once. Every write is an upsert, a
+  keyed delete or an R2 put, so a retry is safe; `migrate` passes `retry=False` because DDL is not. Parallel bulk
+  statements drop from 6 to 3.
 - `reader.py` reads its key from `MYREADER_ANTHROPIC_API_KEY` (then `ANTHROPIC_API_KEY`, for local runs) and passes
   it with `base_url=https://api.anthropic.com` explicitly. It never uses `ANTHROPIC_AUTH_TOKEN`, which in a session is
   Claude Code's own credential.
