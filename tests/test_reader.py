@@ -68,3 +68,10 @@ def test_read_summary_prefers_first_ok():
     read = {"a": {"ok": False, "error": "fetch"}, "b": {"ok": True, "summary": "from b"}, "c": {"ok": True, "summary": "from c"}}
     assert pl.read_summary(read, ["a", "b", "c"]) == "from b"
     assert pl.read_summary(read, ["z"]) is None
+
+
+def test_api_key_prefers_own_variable_and_skips_empty():
+    assert reader.api_key({"MYREADER_ANTHROPIC_API_KEY": "own", "ANTHROPIC_API_KEY": "std"}) == "own"
+    assert reader.api_key({"MYREADER_ANTHROPIC_API_KEY": "", "ANTHROPIC_API_KEY": "std"}) == "std"
+    assert reader.api_key({"ANTHROPIC_AUTH_TOKEN": "claude-code-own", "ANTHROPIC_API_KEY": ""}) is None
+    assert reader.api_key({}) is None

@@ -6,7 +6,7 @@ Token, in order: CLOUDFLARE_API_TOKEN env var, cloudflare.env next to this scrip
 else a placeholder that the cloud session's network proxy replaces with the saved secret. Never printed.
 IDs (not secrets) live in cloud.json. MYREADER_D1_ID overrides the database id (tests).
 """
-import json, os, urllib.error, urllib.parse, urllib.request
+import json, os, random, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -15,7 +15,10 @@ CFG = json.load(open(os.path.join(HERE, "cloud.json")))
 API = "https://api.cloudflare.com/client/v4/accounts/" + CFG["account_id"]
 D1_ID = os.environ.get("MYREADER_D1_ID") or CFG["d1_database_id"]
 MAX_PARAMS = 100  # D1 limit on bound parameters per statement
-WORKERS = 6       # parallel statements for bulk writes (independent upserts/deletes)
+WORKERS = 3       # parallel statements for bulk writes (independent upserts/deletes)
+RETRY_CODES = (429, 500, 502, 503, 504)  # 429 code 971 is Cloudflare's API throttle, also hit on shared egress IPs
+RETRY_BUDGET = 100  # seconds of waiting per request before giving up; a step must fit about 150 s
+_sleep = time.sleep  # tests replace it
 
 def _token():
     t = os.environ.get("CLOUDFLARE_API_TOKEN")
@@ -26,19 +29,33 @@ def _token():
             if k.strip() == "CLOUDFLARE_API_TOKEN": t = v.strip().strip('"').strip("'")
     return t or "proxy-injected"
 
+def _retry_wait(attempt, retry_after=None):
+    """Seconds to wait before retry `attempt` (1-based): Retry-After when given, else exponential with jitter."""
+    try:
+        if retry_after is not None: return min(max(float(retry_after), 1.0), 60.0)
+    except ValueError: pass
+    return min(2.0 ** attempt, 30.0) * random.uniform(0.75, 1.25)
+
 def _req(method, path, body=None, ctype="application/json", raw=False):
     data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
     req = urllib.request.Request(API + path, data=data, method=method, headers={
         "Authorization": "Bearer " + _token(), "Content-Type": ctype, "User-Agent": "myreader/0.1"})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            out = r.read()
-            return out if raw else json.loads(out)
-    except urllib.error.HTTPError as e:
-        if raw and e.code == 404: return None
-        msg = e.read()[:400].decode(errors="replace")
-        hint = " (set CLOUDFLARE_API_TOKEN or cloudflare.env for local runs)" if e.code in (401, 403) else ""
-        raise SystemExit(f"Cloudflare HTTP {e.code} on {method} {path.split('?')[0]}{hint}: {msg}")
+    waited, attempt = 0.0, 0
+    while True:
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                out = r.read()
+                return out if raw else json.loads(out)
+        except urllib.error.HTTPError as e:
+            if raw and e.code == 404: return None
+            msg = e.read()[:400].decode(errors="replace")
+            attempt += 1
+            wait = _retry_wait(attempt, e.headers.get("Retry-After") if e.headers else None)
+            if e.code in RETRY_CODES and waited + wait <= RETRY_BUDGET:
+                _sleep(wait); waited += wait; continue
+            hint = " (set CLOUDFLARE_API_TOKEN or cloudflare.env for local runs)" if e.code in (401, 403) else ""
+            tries = f" after {attempt} tries" if attempt > 1 else ""
+            raise SystemExit(f"Cloudflare HTTP {e.code} on {method} {path.split('?')[0]}{tries}{hint}: {msg}")
 
 # ---------- D1 ----------
 def query(sql, params=None):
