@@ -74,7 +74,7 @@ python3 pipeline.py state-push     # save changed state rows to D1
 python3 ideas.py add data/runs/<date>/ideas.json   # new FE demo ideas -> D1 demo_ideas (RUNBOOK 7b, 0018)
 ```
 
-Requires Python 3.10+, stdlib only, except `reader.py` (`pip install -r requirements.txt`, `ANTHROPIC_API_KEY`). Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys; `CLOUDFLARE_API_TOKEN` or `cloudflare.env` for D1/R2 (cloud runs get both from environment network secrets)
+Requires Python 3.10+, stdlib only, except `reader.py` (`pip install -r requirements.txt`, `MYREADER_ANTHROPIC_API_KEY`, 0019). Credentials: `FEEDBIN_EMAIL` and `FEEDBIN_PASSWORD` environment variables, or `feedbin.env` with the same keys; `CLOUDFLARE_API_TOKEN` or `cloudflare.env` for D1/R2 (cloud runs get both from environment network secrets)
 (mode 600). Environment variables win.
 
 ## Tests and CI

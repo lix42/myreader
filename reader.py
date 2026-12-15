@@ -2,7 +2,9 @@
 
     python3 reader.py            # after `pipeline.py candidates`; repeat while it says "re-run read"
 
-Needs the `anthropic` SDK (requirements.txt) and ANTHROPIC_API_KEY. Without them it skips, and the digest keeps the
+Needs the `anthropic` SDK (requirements.txt) and a key in MYREADER_ANTHROPIC_API_KEY (ANTHROPIC_API_KEY also works
+for local runs). Cloud sessions hide ANTHROPIC_API_KEY and point ANTHROPIC_BASE_URL at Claude Code's own endpoint, so
+the run uses its own variable and pins the public API URL. Without a key it skips, and the digest keeps the
 classify step's summaries. The model gets no tools, so text injected into a web page can at worst spoil one summary.
 
 Reads data/runs/D/candidates.json, writes data/runs/D/read.json as {story_id: {ok, summary?, error?, attempts}}.
@@ -22,6 +24,8 @@ SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "header", "footer", "a
              "template", "figure", "select"}
 BLOCK_TAGS = {"p", "div", "section", "article", "main", "li", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote",
               "tr", "br", "dd", "dt"}
+API_URL = "https://api.anthropic.com"  # pinned: the session's ANTHROPIC_BASE_URL is Claude Code's, not ours
+KEY_VARS = ("MYREADER_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY")
 PERMANENT = {"no_article", "not_html", "skipped_url", "refusal"}
 
 class ArticleText(HTMLParser):
@@ -111,6 +115,11 @@ def todo(cands: list, done: dict) -> list:
         out.append(c)
     return out
 
+def api_key(env=None) -> str | None:
+    """The first non-empty key variable. Never printed."""
+    env = os.environ if env is None else env
+    return next((env[v] for v in KEY_VARS if env.get(v)), None)
+
 def main():
     run = pl.P("runs", pl.TODAY); path = os.path.join(run, "read.json")
     cands = pl.jload(os.path.join(run, "candidates.json"), None)
@@ -118,11 +127,12 @@ def main():
     done: dict = pl.jload(path, {})
     left = todo(cands, done)
     if not left: return print(f"read: nothing to do ({sum(1 for r in done.values() if r.get('ok'))} summaries)")
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        return print("read: no Anthropic credentials in this environment; skipped, summaries fall back to classify")
+    key = api_key()
+    if not key:
+        return print(f"read: no Anthropic key ({' or '.join(KEY_VARS)}); skipped, summaries fall back to classify")
     try:
         import anthropic
-        client = anthropic.Anthropic(timeout=45.0, max_retries=2)
+        client = anthropic.Anthropic(api_key=key, base_url=API_URL, timeout=45.0, max_retries=2)
     except Exception as e:  # SDK not installed (pip install -r requirements.txt)
         return print(f"read: no Anthropic client ({type(e).__name__}); skipped, summaries fall back to classify")
     t0, lock, n, timed_out = time.time(), threading.Lock(), 0, False

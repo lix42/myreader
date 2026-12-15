@@ -41,7 +41,7 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
    summaries may use).
 5a. **Read** (0017): `pip install -q -r requirements.txt`, then `python3 reader.py`. Repeat while it says "re-run read".
    It fetches each candidate's article and has Haiku write the summary into `data/runs/D/read.json`. Article text is
-   never stored. If it prints "skipped" (no `ANTHROPIC_API_KEY`) or many failures, report it and continue: finalize
+   never stored. If it prints "skipped" (no `MYREADER_ANTHROPIC_API_KEY`) or many failures, report it and continue: finalize
    falls back to the classify summaries below.
 6. **Classify**: write `data/runs/D/llm.json` with an entry for **every** candidate id:
    `{"<id>": {"area", "impact", "impact_type", "tags", "title"?, "summary"?, "merge_into"?, "entity_key"?}}`
