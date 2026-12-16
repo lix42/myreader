@@ -135,8 +135,14 @@ def is_primary(u):
     h, hp = host_of(u), u.split("://", 1)[-1]
     return any(h == d or h.endswith("." + d) for d in SIG["primary_domains"]) or \
         any(re.match(p, hp) for p in SIG["primary_path_patterns"])
+# Links that act on Li's subscription (CLAUDE.md newsletter rule). In code, not signals.json, so retuning the config
+# can never drop them. Cooperpress uses /leave/ ("stop getting this newsletter") and /edit_subscription/.
+NEVER_FOLLOW_URL = re.compile(r"unsubscribe|/unsub|opt-?out|/leave/|/edit_subscription|preferences|list-manage\.com/profile", re.I)
+NEVER_FOLLOW_TEXT = re.compile(r"unsubscribe|stop (getting|receiving)|opt.?out|preferences|change your email|"
+                               r"edit (your )?subscription|manage (your )?subscription", re.I)
 def skip_url(u):
     lu = u.lower()
+    if NEVER_FOLLOW_URL.search(lu): return True
     if any(p in lu for p in SIG["skip_url_patterns"]): return True
     h, hp = host_of(u), u.split("://", 1)[-1]
     for d in SIG["skip_domains"]:
@@ -144,7 +150,7 @@ def skip_url(u):
     return False
 def skip_text(t):
     t = t.lower().strip()
-    if not t: return True
+    if not t or NEVER_FOLLOW_TEXT.search(t): return True
     for ph in SIG["skip_link_text"]:
         if (" " in ph or len(ph) >= 9) and ph in t: return True
         if t == ph: return True
@@ -177,6 +183,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k): return None
 OPENER = urllib.request.build_opener(NoRedirect)
 def resolve(u, hops=5):
+    if skip_url(u): return None  # never request a subscription link, even if a caller forgot to filter
     cur = u
     for _ in range(hops):
         for method in ("HEAD", "GET"):

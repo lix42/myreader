@@ -126,3 +126,30 @@ def test_self_received_issue_is_extracted_like_a_feedbin_newsletter(registry):
     body = "<p><a href='https://example.com/long-read'>A long read about the web platform in 2026</a></p>"
     items, _ = pl.entry_items(pl.self_issue_entry(item, body), "Some Newsletter")
     assert [(i["kind"], i["raw"]) for i in items] == [("newsletter_link", "https://example.com/long-read")]
+
+
+def test_cooperpress_footer_links_are_never_queued_for_resolving(registry, sig_cfg):
+    # The 2026-12-14 incident: "stop getting this newsletter" (/leave/) and "Change your email address"
+    # (/edit_subscription/) sat on a resolve host, so extract sent them a HEAD/GET. Holds whatever signals.json says.
+    content = """
+      <p><a href="https://frontendfoc.us/link/1/web">Short</a> Container queries land everywhere today</p>
+      <p><a href="https://frontendfoc.us/edit_subscription/AbC123xyz">Change your email address</a> or
+         <a href="https://frontendfoc.us/leave/AbC123xyz">stop getting this newsletter</a></p>
+    """
+    e = {"id": 4, "feed_id": 3, "url": "https://newsletters.feedbinusercontent.com/def", "title": "Issue 2",
+         "content": content, "created_at": "2026-12-01T00:00:00Z"}
+    items, pending = pl.entry_items(e, "Frontend Focus")
+    assert pending == ["https://frontendfoc.us/link/1/web"]
+    assert [i["raw"] for i in items] == ["https://frontendfoc.us/link/1/web"]
+
+
+def test_resolve_never_requests_a_subscription_link(monkeypatch):
+    calls: list[str] = []
+
+    def fake_open(req, timeout=None):
+        calls.append(req.full_url)
+
+    monkeypatch.setattr(pl.OPENER, "open", fake_open)
+    assert pl.resolve("https://react.statuscode.com/leave/AbC123xyz") is None
+    assert pl.resolve("https://javascriptweekly.com/edit_subscription/AbC123xyz") is None
+    assert calls == []

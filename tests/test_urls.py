@@ -95,3 +95,28 @@ def test_sid_is_stable_and_short():
 
 def test_iso_accepts_z_suffix():
     assert pl.iso("2026-12-01T12:00:00Z").utcoffset().total_seconds() == 0
+
+
+@pytest.mark.parametrize("url", [
+    "https://react.statuscode.com/leave/AbC123xyz",
+    "https://javascriptweekly.com/edit_subscription/AbC123xyz",
+    "https://example.com/unsubscribe?id=1",
+    "https://example.us1.list-manage.com/profile?u=1",
+])
+def test_subscription_links_are_skipped_whatever_the_config(sig_cfg, monkeypatch, url):
+    monkeypatch.setitem(pl.SIG, "skip_url_patterns", [])
+    monkeypatch.setitem(pl.SIG, "skip_domains", [])
+    assert pl.skip_url(url)
+
+
+@pytest.mark.parametrize("text", ["stop getting this newsletter", "Change your email address", "Unsubscribe",
+                                  "Edit your subscription", "Opt out"])
+def test_subscription_link_text_is_skipped_whatever_the_config(sig_cfg, monkeypatch, text):
+    monkeypatch.setitem(pl.SIG, "skip_link_text", [])
+    assert pl.skip_text(text)
+
+
+def test_never_follow_does_not_drop_ordinary_story_links(sig_cfg):
+    for u in ("https://example.com/blog/leaving-meta", "https://example.com/post/prefers-reduced-motion",
+              "https://github.com/org/repo/releases/tag/v1.0"):
+        assert not pl.skip_url(u)

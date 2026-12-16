@@ -286,8 +286,8 @@ def merge_self_newsletters(rows, states):
 # ---------- sign-up confirmations (0016) ----------
 CONFIRM_TEXT = re.compile(r"\b(confirm|verify|activate|yes,? (subscribe|sign me up|i want)|complete (my|your) (subscription|sign.?up))", re.I)
 # CLAUDE.md: never follow unsubscribe, preference, share or account links. (skip_domains is a story filter, not this.)
-NEVER_URL = re.compile(r"unsubscribe|/unsub|opt-?out|preferences|manage|/share|sharer|/intent|/account|/profile|/settings|/login|/signin", re.I)
-NEVER_TEXT = re.compile(r"unsubscribe|preference|manage|opt.?out|not you|report|spam|account|log ?in|sign ?in", re.I)
+NEVER_URL = re.compile(r"unsubscribe|/unsub|opt-?out|/leave/|/edit_subscription|preferences|manage|/share|sharer|/intent|/account|/profile|/settings|/login|/signin", re.I)
+NEVER_TEXT = re.compile(r"unsubscribe|stop (getting|receiving)|change your email|preference|manage|opt.?out|not you|report|spam|account|log ?in|sign ?in", re.I)
 CONFIRM_SUBJECT = re.compile(r"confirm|verify|activate|double opt|opt-in|complete your (sign|subscription)|one more step", re.I)
 CONFIRMED_PAGE = re.compile(r"you('|’)re (now )?(subscribed|confirmed|in|all set)|subscription (is )?confirmed|confirmed|thank(s| you) for (subscribing|confirming)|welcome", re.I)
 
