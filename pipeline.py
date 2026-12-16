@@ -131,6 +131,8 @@ def origin_info(url, suggestions):
     sg = suggestions.get(k)
     if st != "followed" and sg and sg.get("status") == "proposed" and sg.get("feed_url"): o["feed"] = sg["feed_url"]
     return o
+def is_homepage(u):
+    return urllib.parse.urlsplit(u).path.strip("/") == ""
 def is_primary(u):
     h, hp = host_of(u), u.split("://", 1)[-1]
     return any(h == d or h.endswith("." + d) for d in SIG["primary_domains"]) or \
@@ -295,6 +297,7 @@ def entry_items(e, feed_title):
                   and re.search(r"substack\.com|/p/", html.unescape(h))), None)
     if selfu:
         items.append(dict(base, raw=selfu, url=selfu, title=(e.get("title") or "").strip(), snippet=entry_snippet(e), kind="newsletter_post"))
+    block_lead: dict[str, str] = {}  # block text -> its first kept link (0020)
     for href, atext, block in p.out:
         href = html.unescape(href or "")
         if not href.startswith("http") or href in seen or skip_text(atext) or skip_url(href): continue
@@ -302,12 +305,25 @@ def entry_items(e, feed_title):
         title = atext if len(atext.split()) >= 4 else block_title(atext, block)
         if len(title) < 12: continue
         it = dict(base, raw=href, title=title, snippet=block[:SNIPPET_CHARS], kind="newsletter_link", newsletter=e.get("title"))
+        # A later link in the same blurb is a reference ("Vite has leapfrogged webpack" -> vite.dev), not the story
+        if block_lead.setdefault(block, href) != href: it["inline"] = True
         dec = decode_tracker(href)
         if dec: it["raw_target"] = dec
         elif needs_resolve(href): pending.append(href)
         items.append(it)
     return items, pending
 
+def mark_leads(items):
+    """Newsletters put their top story first: each issue's first kept link is its lead (0020). In place; returns items."""
+    led = set()
+    for it in items:
+        if it.get("kind") == "newsletter_link" and it["entry_id"] not in led:
+            led.add(it["entry_id"]); it["lead"] = True
+    return items
+def item_is_primary(it):
+    """A primary source is the announcement itself: not an inline reference link in a newsletter blurb, and not a
+    site's bare homepage, which newsletters link when they name a project (0020)."""
+    return not it.get("inline") and not is_homepage(it["url"]) and is_primary(it["url"])
 def cmd_extract(budget=140):
     subs = {s["feed_id"]: s["title"] for s in jload(P("subscriptions.json"), []) or jload(os.path.join(ROOT, "cache", "subscriptions.json"), [])}
     cutoff = (NOW - timedelta(days=TH["window_days"])).isoformat()
@@ -332,7 +348,7 @@ def cmd_extract(budget=140):
         u = canon(tgt)
         if not u or skip_url(u) or needs_resolve(u): continue
         it["url"] = u; out.append(it)
-    jsave(P("items.json"), out)
+    jsave(P("items.json"), mark_leads(out))
     print(f"extract: {len(out)} items, resolved cache {len(cache)}, unresolved left {left}" + (" (re-run extract)" if left else ""))
 
 # ---------- step: signals ----------
@@ -424,7 +440,8 @@ def cmd_releases():
 def pre_score(s):
     pubs = {p for p in s["publishers"] if p not in CHANNEL_PUBS}
     pts = s["hn"]["points"] + s["lobsters"]["score"]
-    return len(pubs) + (1.0 if s["primary"] else 0) + 0.6 * math.log1p(pts) / math.log(10)
+    lead = TH.get("newsletter_lead_bonus", 0.5) if s.get("lead") else 0
+    return len(pubs) + (1.0 if s["primary"] else 0) + lead + 0.6 * math.log1p(pts) / math.log(10)
 def build_stories():
     items = jload(P("items.json"), []) + jload(P("channel_items.json"), []) + jload(P("release_items.json"), [])
     sigcache = jload(P("signals_cache.json"), {}); stories: dict[str, dict[str, Any]] = {}
@@ -432,7 +449,10 @@ def build_stories():
         if not it.get("url"): continue
         s = stories.setdefault(it["url"], {"id": sid(it["url"]), "url": it["url"], "titles": [], "sources": [], "publishers": set(),
                                          "tiers": set(), "snippets": [], "hn": {"points": 0, "comments": 0, "id": None},
-                                         "lobsters": {"score": 0, "comments": 0, "tags": []}, "primary": is_primary(it["url"]), "earliest": it.get("published") or ""})
+                                         "lobsters": {"score": 0, "comments": 0, "tags": []}, "primary": False, "lead": False,
+                                         "earliest": it.get("published") or ""})
+        if item_is_primary(it): s["primary"] = True
+        if it.get("lead"): s["lead"] = True
         if it.get("title") and it["title"] not in s["titles"]: s["titles"].append(it["title"])
         if it.get("snippet") and len(s["snippets"]) < 3 and it["snippet"] not in s["snippets"]: s["snippets"].append(it["snippet"])
         s["sources"].append({k: it.get(k) for k in ("publisher", "feed", "feed_id", "tier", "kind", "published", "newsletter")})

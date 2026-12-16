@@ -214,7 +214,7 @@
   "tail_max": 150,
   "snippet_chars": 600,
   "hn_min_points_channel": 200,
-  "t3_ext_points": 100
+  "t3_ext_points": 100, "newsletter_lead_bonus": 0.5
  },
  "reader": {
   "_note": "reader.py (0017): fetch each candidate's article and have a fast model summarize it. Article text is never stored.",
