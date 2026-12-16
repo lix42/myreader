@@ -153,3 +153,25 @@ def test_resolve_never_requests_a_subscription_link(monkeypatch):
     assert pl.resolve("https://react.statuscode.com/leave/AbC123xyz") is None
     assert pl.resolve("https://javascriptweekly.com/edit_subscription/AbC123xyz") is None
     assert calls == []
+
+
+def test_later_links_in_a_blurb_are_inline(registry, sig_cfg):
+    # JS Weekly #815 (2026-12-16): the State of JS blurb also linked vite.dev, astro.build and tanstack.com/start,
+    # and those homepages outranked the report itself (0020)
+    content = """
+      <p><a href="https://example.com/survey">The results of this year's survey are out</a></p>
+      <li>Next.js leads, but <a href="https://example.com/astro">Astro</a> and
+          <a href="https://example.com/tanstack">TanStack Start</a> score over 90% for satisfaction.</li>
+    """
+    e = {"id": 5, "feed_id": 3, "url": "https://newsletters.feedbinusercontent.com/ghi", "title": "Issue 3",
+         "content": content, "created_at": "2026-12-01T00:00:00Z"}
+    items, _ = pl.entry_items(e, "Some Newsletter")
+    assert [(i["raw"], bool(i.get("inline"))) for i in items] == [
+        ("https://example.com/survey", False), ("https://example.com/astro", False), ("https://example.com/tanstack", True)]
+
+
+def test_mark_leads_flags_each_issues_first_link():
+    items = [{"kind": "newsletter_post", "entry_id": 1}, {"kind": "newsletter_link", "entry_id": 1},
+             {"kind": "newsletter_link", "entry_id": 1}, {"kind": "post", "entry_id": 2},
+             {"kind": "newsletter_link", "entry_id": 3}]
+    assert [bool(i.get("lead")) for i in pl.mark_leads(items)] == [False, True, False, False, True]

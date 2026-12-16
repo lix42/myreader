@@ -98,3 +98,18 @@ def test_origin_info_statuses(registry, src_cfg):
     assert pl.origin_info("https://c.com/x", sugg)["status"] == "silent"
     assert pl.origin_info("https://d.com/x", sugg) == {"key": "d.com", "status": "new", "social": False, "feed": "https://d.com/feed"}
     assert pl.origin_info("https://news.ycombinator.com/item?id=1", sugg) is None
+
+
+def test_pre_score_lead_bonus(monkeypatch):
+    monkeypatch.setitem(pl.TH, "newsletter_lead_bonus", 0.5)
+    s = {"publishers": {"a"}, "hn": {"points": 0}, "lobsters": {"score": 0}, "primary": False}
+    assert pl.pre_score(dict(s, lead=True)) == pytest.approx(pl.pre_score(s) + 0.5)
+
+
+def test_homepages_and_inline_links_are_not_primary(monkeypatch):
+    monkeypatch.setitem(pl.SIG, "primary_domains", ["vite.dev"])
+    monkeypatch.setitem(pl.SIG, "primary_path_patterns", [])
+    assert pl.item_is_primary({"url": "https://vite.dev/blog/announcing-vite8"})
+    assert not pl.item_is_primary({"url": "https://vite.dev"})
+    assert not pl.item_is_primary({"url": "https://vite.dev/"})
+    assert not pl.item_is_primary({"url": "https://vite.dev/blog/announcing-vite8", "inline": True})
