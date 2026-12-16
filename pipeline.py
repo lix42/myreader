@@ -314,11 +314,16 @@ def entry_items(e, feed_title):
     return items, pending
 
 def mark_leads(items):
-    """Newsletters put their top story first: each issue's first kept link is its lead (0020). In place; returns items."""
-    led = set()
+    """Newsletters put their top story first: each issue's first kept link is its lead (0020). Links in the same issue
+    to pages under the lead (a report's chapters) fold into the lead's story, so its signal isn't split. In place."""
+    lead_url: dict[Any, str] = {}
     for it in items:
-        if it.get("kind") == "newsletter_link" and it["entry_id"] not in led:
-            led.add(it["entry_id"]); it["lead"] = True
+        if it.get("kind") != "newsletter_link": continue
+        lu = lead_url.get(it["entry_id"])
+        if lu is None:
+            lead_url[it["entry_id"]] = it["url"]; it["lead"] = True
+        elif it["url"].startswith(lu.rstrip("/") + "/"):
+            it["folded_from"] = it["url"]; it["url"] = lu
     return items
 def item_is_primary(it):
     """A primary source is the announcement itself: not an inline reference link in a newsletter blurb, and not a
@@ -482,7 +487,7 @@ def cmd_candidates(n=100):
     extra += [s for s in stories if not done(s) and s not in pick and s not in extra and any(x.get("kind") == "github" for x in s["sources"])][:20]
     def slim(s):
         return {"id": s["id"], "url": s["url"], "titles": s["titles"][:3], "snippets": s["snippets"][:2], "pre": s["pre"],
-                "publishers": sorted(s["publishers"]), "tiers": sorted(s["tiers"]), "primary": s["primary"],
+                "publishers": sorted(s["publishers"]), "tiers": sorted(s["tiers"]), "primary": s["primary"], "lead": s["lead"],
                 "hn": s["hn"], "lobsters": s["lobsters"]["score"], "earliest": (s["earliest"] or "")[:10], "first_seen": s["first_seen"],
                 "via": via_of(s["sources"])}
     run = P("runs", TODAY); os.makedirs(run, exist_ok=True)
@@ -495,7 +500,8 @@ def final_score(f, density):
     """Impact gates attention: corroboration/attention without substance stays low (0003, v0.1)."""
     corr = min(f["independent_publishers"] / density, 3.0)
     ext = min(math.log10(1 + f["hn_points"] + f["lobsters"]) / 3.0, 1.0)
-    base = 1.5 * corr + 1.0 * f["primary"] + 1.5 * ext
+    lead = TH.get("newsletter_lead_final", 0.5) * f.get("lead", 0)  # an issue's top story (0020)
+    base = 1.5 * corr + 1.0 * f["primary"] + 1.5 * ext + lead
     return round(2.0 * f["impact"] + base * (0.2 + 0.8 * f["impact"]), 3)
 def read_summary(read, ids):
     """The fast model's summary from reading the article (reader.py, 0017) for the first of ids that has one."""
@@ -562,7 +568,7 @@ def cmd_finalize():
         pubs = {p for c in cs for p in c["publishers"] if p not in CHANNEL_PUBS}
         area = meta.get("area", "other")
         f = {"independent_publishers": len(pubs), "primary": int(any(c["primary"] for c in cs)), "impact": float(meta.get("impact", 0)),
-             "hn_points": max(c["hn"]["points"] for c in cs), "lobsters": max(c["lobsters"] for c in cs), "area": area,
+             "hn_points": max(c["hn"]["points"] for c in cs), "lead": int(any(c.get("lead") for c in cs)), "lobsters": max(c["lobsters"] for c in cs), "area": area,
              "impact_type": meta.get("impact_type"), "pre": max(c["pre"] for c in cs),
              "tags": sorted({t.lower() for i2 in ids for t in (llm.get(i2, {}).get("tags") or [])})}
         # density follows where the coverage comes from, not the story's area
