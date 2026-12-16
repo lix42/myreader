@@ -171,7 +171,21 @@ def test_later_links_in_a_blurb_are_inline(registry, sig_cfg):
 
 
 def test_mark_leads_flags_each_issues_first_link():
-    items = [{"kind": "newsletter_post", "entry_id": 1}, {"kind": "newsletter_link", "entry_id": 1},
-             {"kind": "newsletter_link", "entry_id": 1}, {"kind": "post", "entry_id": 2},
-             {"kind": "newsletter_link", "entry_id": 3}]
+    items = [{"kind": "newsletter_post", "entry_id": 1, "url": "https://a.example/p"},
+             {"kind": "newsletter_link", "entry_id": 1, "url": "https://b.example/x"},
+             {"kind": "newsletter_link", "entry_id": 1, "url": "https://c.example/y"},
+             {"kind": "post", "entry_id": 2, "url": "https://d.example/z"},
+             {"kind": "newsletter_link", "entry_id": 3, "url": "https://e.example/w"}]
     assert [bool(i.get("lead")) for i in pl.mark_leads(items)] == [False, True, False, False, True]
+
+
+def test_pages_under_the_lead_fold_into_its_story():
+    # JS Weekly #815 linked the survey and four of its chapters: one story, not five
+    lead = "https://2026.stateofjs.com/en-US"
+    items = [{"kind": "newsletter_link", "entry_id": 1, "url": lead},
+             {"kind": "newsletter_link", "entry_id": 1, "url": lead + "/libraries/build-tools"},
+             {"kind": "newsletter_link", "entry_id": 1, "url": "https://2026.stateofjs.com/en-USX"},
+             {"kind": "newsletter_link", "entry_id": 2, "url": lead + "/conclusion"}]
+    out = pl.mark_leads(items)
+    assert [i["url"] for i in out] == [lead, lead, "https://2026.stateofjs.com/en-USX", lead + "/conclusion"]
+    assert out[1]["folded_from"] == lead + "/libraries/build-tools" and out[3].get("lead")

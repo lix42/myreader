@@ -113,3 +113,9 @@ def test_homepages_and_inline_links_are_not_primary(monkeypatch):
     assert not pl.item_is_primary({"url": "https://vite.dev"})
     assert not pl.item_is_primary({"url": "https://vite.dev/"})
     assert not pl.item_is_primary({"url": "https://vite.dev/blog/announcing-vite8", "inline": True})
+
+
+def test_final_score_lead_bonus_is_gated_by_impact(monkeypatch):
+    monkeypatch.setitem(pl.TH, "newsletter_lead_final", 0.5)
+    assert pl.final_score(_features(lead=1), 1) == pytest.approx(pl.final_score(_features(), 1) + 0.5 * (0.2 + 0.8 * 0.5), abs=1e-3)
+    assert pl.final_score(_features(lead=1, impact=0.0), 1) < pl.final_score(_features(impact=0.5), 1)
