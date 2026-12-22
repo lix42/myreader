@@ -1,8 +1,6 @@
-"""GitHub releases watchlist (0013): version levels, pre-release filter, feed parsing, and the prune report."""
-import io
+"""GitHub releases watchlist (0013, 0022): version levels, pre-release filter, the fetcher's rows, and the prune report."""
 import json
 import os
-import urllib.request
 from datetime import timedelta
 
 import pytest
@@ -28,53 +26,75 @@ def test_prerelease(tag, pre):
     assert bool(pl.PRERELEASE.search(tag)) is pre
 
 
-class _Resp(io.BytesIO):
-    def __enter__(self): return self
-    def __exit__(self, *a): pass
+def _rows(repo, entries):
+    """fetched_items rows as the fetcher stores a repo's releases.atom (0022)."""
+    return [{"source_id": pl.RELEASE_SOURCE + repo, "url": f"https://github.com/{repo}/releases/tag/{t}", "title": t,
+             "snippet": f"Notes for **{t}**", "published": w} for t, w in entries]
 
 
-def _atom(repo, entries):
-    xs = "".join(f'<entry><updated>{w}</updated><link rel="alternate" href="https://github.com/{repo}/releases/tag/{t}"/>'
-                 f'<title>{t}</title><content type="html">&lt;p&gt;Notes for **{t}**&lt;/p&gt;</content></entry>' for t, w in entries)
-    return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{xs}</feed>'.encode()
+def _ts(d):
+    return (pl.NOW - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @pytest.fixture
 def run_releases(tmp_path, monkeypatch):
-    def run(repos, feeds):
+    def run(repos, rows, states=None):
         (tmp_path / "watchlist.json").write_text(json.dumps({"window_days": 4, "per_repo": 5, "repos": repos}))
         monkeypatch.setattr(pl, "ROOT", str(tmp_path))
         monkeypatch.setattr(pl, "P", lambda *a: os.path.join(str(tmp_path), *a))
-        def fake(req, timeout=0):
-            repo = req.full_url.split("github.com/")[1].rsplit("/releases", 1)[0]
-            if repo not in feeds: raise OSError("unreachable")
-            return _Resp(feeds[repo])
-        monkeypatch.setattr(urllib.request, "urlopen", fake)
+        if states is None:
+            states = [{"source_id": pl.RELEASE_SOURCE + r["repo"], "last_ok_at": _ts(0.1), "last_http": 200} for r in repos]
+
+        class CS:
+            @staticmethod
+            def query(sql, params=None):
+                if "FROM fetch_state" in sql: return states
+                since = params[0]
+                return [x for x in rows if x["published"] >= since]
+        monkeypatch.setattr(pl, "_cs", lambda: CS)
         pl.cmd_releases()
         return json.loads((tmp_path / "release_items.json").read_text())
     return run
 
 
 def test_releases_filters(run_releases):
-    fresh = (pl.NOW - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    old = (pl.NOW - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fresh, old = _ts(1), _ts(30)
     items = run_releases(
         [{"repo": "facebook/react"}, {"repo": "nodejs/node", "level": "major"}, {"repo": "gone/repo"}],
-        {"facebook/react": _atom("facebook/react", [("v19.2.0", fresh), ("v19.2.0-rc.1", fresh), ("v19.1.3", fresh), ("v19.1.0", old)]),
-         "nodejs/node": _atom("nodejs/node", [("v25.1.0", fresh)])})
+        _rows("facebook/react", [("v19.2.0", fresh), ("v19.2.0-rc.1", fresh), ("v19.1.3", fresh), ("v19.1.0", old)])
+        + _rows("nodejs/node", [("v25.1.0", fresh)]))
     assert [i["release"]["tag"] for i in items] == ["v19.2.0"]
     it = items[0]
     assert it["kind"] == "github" and it["publisher"] == "github" and it["tier"] == "channel"
     assert it["url"] == "https://github.com/facebook/react/releases/tag/v19.2.0" and pl.is_primary(it["url"])
-    assert it["title"] == "react v19.2.0" and "Notes for" in it["snippet"] and "<p>" not in it["snippet"]
+    assert it["title"] == "react v19.2.0" and "Notes for" in it["snippet"] and "**" not in it["snippet"]
 
 
 def test_releases_tag_filter_before_cap(run_releases):
     """Monorepo package releases must not push the main package out of the per-repo cap."""
-    fresh = (pl.NOW - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    entries = [(f"@astrojs/pkg{i}@1.{i}.0", fresh) for i in range(8)] + [("astro@5.1.0", fresh)]
-    items = run_releases([{"repo": "withastro/astro", "tag": "^astro@"}], {"withastro/astro": _atom("withastro/astro", entries)})
+    entries = [(f"@astrojs/pkg{i}@1.{i}.0", _ts(1 + i / 100)) for i in range(8)] + [("astro@5.1.0", _ts(2))]
+    items = run_releases([{"repo": "withastro/astro", "tag": "^astro@"}], _rows("withastro/astro", entries))
     assert [i["release"]["tag"] for i in items] == ["astro@5.1.0"]
+
+
+def test_releases_newest_first_within_cap():
+    rows = _rows("o/r", [(f"v1.{i}.0", _ts(3 - i / 10)) for i in range(7)])  # v1.6.0 newest
+    out, _ = pl.release_items({"per_repo": 2, "repos": [{"repo": "o/r"}]}, rows, pl.NOW - timedelta(days=4))
+    assert [i["release"]["tag"] for i in out] == ["v1.6.0", "v1.5.0"]
+
+
+def test_release_health():
+    wl = {"repos": [{"repo": "a/ok"}, {"repo": "b/stale"}, {"repo": "c/new"}, {"repo": "d/never"}]}
+    states = [{"source_id": "gh:a/ok", "last_ok_at": _ts(0.5), "last_http": 304},
+              {"source_id": "gh:b/stale", "last_ok_at": _ts(3), "last_http": 403, "last_error": "HTTP 403"},
+              {"source_id": "gh:d/never", "last_ok_at": None, "last_http": 0, "last_error": "timeout"}]
+    assert pl.release_health(wl, states, pl.NOW) == [
+        "b/stale (HTTP 403: HTTP 403)", "c/new (not fetched yet)", "d/never (HTTP 0: timeout)"]
+
+
+def test_releases_reports_unread_repos(run_releases, capsys):
+    run_releases([{"repo": "a/b"}], [], states=[])
+    assert "not read by the fetcher in the last day 1: a/b (not fetched yet)" in capsys.readouterr().out
 
 
 def test_release_is_not_a_publisher():

@@ -2,6 +2,8 @@
 
 The self-hosted fetcher from [0012](../docs/decisions/0012-self-hosted-fetcher.md): a Cloudflare Worker that polls
 the RSS sources in the D1 registry every 10 minutes and stores new items in D1 (`fetch_state`, `fetched_items`).
+It also polls the `../watchlist.json` repos' `releases.atom` (`kind = 'release'`, [0022](../docs/decisions/0022-releases-through-the-fetcher.md)),
+because the cloud run can't reach them on github.com.
 It also receives email newsletters ([0016](../docs/decisions/0016-email-newsletter-receiver.md)). Social feeds and
 pages without RSS come next, in that order.
 
@@ -14,10 +16,11 @@ pages without RSS come next, in that order.
 | `src/channels/rss.ts` | RSS 2.0 / RDF / Atom / JSON Feed parser. Later channels go next to it |
 | `src/schedule.ts` | Poll interval from registry status, cadence and errors |
 | `src/http.ts` | Conditional GET with timeout, size cap and charset decoding |
-| `src/store.ts` | D1 queries (reads `sources`; writes only `fetch_state` and `fetched_items`) |
+| `src/store.ts` | D1 queries (reads `sources` and the watchlist repos' state; writes only `fetch_state` and `fetched_items`) |
 | `test/` | Vitest, with a D1 stand-in on `node:sqlite` built from `../migrations`; fixture emails in `test/fixtures/mail/` |
 
-Settings live in `../signals.json` under `fetcher` and are bundled at build time.
+Settings live in `../signals.json` under `fetcher`, and the release repos in `../watchlist.json`; both are bundled at
+build time.
 
 ## Develop
 

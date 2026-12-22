@@ -5,7 +5,7 @@ Steps (each resumable, each fits one short shell call):
   fetch        delta-fetch Feedbin entries into data/entries.jsonl (rolling window)
   extract      entries -> items (newsletter links extracted; trackers decoded/resolved, cached)
   signals      HN + Lobsters: channel items and attention for candidate URLs
-  releases     GitHub releases of the watchlist repos (watchlist.json) -> channel items (0013)
+  releases     GitHub releases of the watchlist repos (watchlist.json), from the fetcher's D1 rows -> channel items (0013, 0022)
   candidates   cluster -> stories, pre-score -> data/runs/<date>/candidates.json
   finalize     merge Claude's llm.json, final score -> stories.jsonl, digest.json, state
   sync-votes   votes + opens/seen (from artifact db) -> data/feedback.jsonl events
@@ -400,45 +400,61 @@ def release_level(tag):
 def _text(s, n=400):
     s = re.sub(r"<[^>]+>", " ", html.unescape(s or "")); s = re.sub(r"[#*`>\[\]_]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()[:n]
+RELEASE_SOURCE = "gh:"  # fetch_state / fetched_items source_id of a watchlist repo's releases.atom (0022)
+def release_items(wl, rows, since):
+    """Watchlist releases the fetcher stored (fetched_items rows of kind release) -> channel items, and the number
+    skipped. Pure. Per repo, newest first, the `tag` filter runs before the `per_repo` cap: in monorepos the package
+    releases (@astrojs/*, @biomejs/*) would otherwise push the main package out."""
+    by_repo: dict[str, list] = {}
+    for x in rows: by_repo.setdefault(x["source_id"], []).append(x)
+    rank = {"major": 0, "minor": 1, "patch": 2}; allow = {"major": 0, "minor": 1, "all": 2}
+    out, skipped = [], 0
+    for r in wl["repos"]:
+        kept = 0
+        for x in sorted(by_repo.get(RELEASE_SOURCE + r["repo"], []), key=lambda x: x.get("published") or "", reverse=True):
+            if kept >= wl.get("per_repo", 5): break
+            link = x.get("url")
+            tag = urllib.parse.unquote(link.rsplit("/tag/", 1)[-1]) if link and "/tag/" in link else ""
+            if r.get("tag") and not re.search(r["tag"], tag): continue
+            kept += 1
+            title = (x.get("title") or tag).strip(); when = x.get("published") or ""
+            lvl = release_level(tag)
+            try: fresh = iso(when) >= since
+            except ValueError: fresh = False
+            if not (link and tag and fresh and lvl) or PRERELEASE.search(tag): skipped += 1; continue
+            if rank[lvl] > allow[r.get("level", "minor")]: skipped += 1; continue
+            name = r["repo"].split("/")[1]
+            out.append({"url": canon(link), "title": title if name.lower() in title.lower() else f"{name} {title}",
+                        "publisher": "github", "feed": "GitHub releases", "tier": "channel", "kind": "github", "published": when,
+                        "snippet": _text(x.get("snippet")),
+                        "release": {"repo": r["repo"], "tag": tag, "level": lvl, "area": r.get("area")}})
+    return out, skipped
+
+def release_health(wl, states, now):
+    """Watchlist repos the fetcher hasn't read in the last day, as "repo (why)". Pure."""
+    st = {x["source_id"]: x for x in states}; day = now - timedelta(days=1); bad = []
+    for r in wl["repos"]:
+        x = st.get(RELEASE_SOURCE + r["repo"])
+        if not x: bad.append(f"{r['repo']} (not fetched yet)"); continue
+        if not x.get("last_ok_at") or iso(x["last_ok_at"]) < day:
+            bad.append(f"{r['repo']} (HTTP {x.get('last_http')}: {(x.get('last_error') or '')[:60]})")
+    return bad
+
 def cmd_releases():
-    """Stable releases of watchlist repos from each repo's releases.atom (no API rate limit, no token). GET only."""
-    import xml.etree.ElementTree as ET
-    wl = json.load(open(os.path.join(ROOT, "watchlist.json"))); A = "{http://www.w3.org/2005/Atom}"
-    since = NOW - timedelta(days=wl.get("window_days", 4)); rank = {"major": 0, "minor": 1, "patch": 2}
-    allow = {"major": 0, "minor": 1, "all": 2}; t0 = time.time()
-    def get(r):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(f"https://github.com/{r['repo']}/releases.atom", headers=UA), timeout=15) as f:
-                return r, ET.fromstring(f.read()), None
-        except Exception as e: return r, None, str(e)[:80]
-    out, failed, skipped = [], [], 0
+    """Stable releases of the watchlist repos, read from D1 where the fetcher Worker stores each repo's releases.atom
+    (0022: the cloud run's network refuses github.com repos other than its own, 0013 read them directly). Read only."""
+    wl = json.load(open(os.path.join(ROOT, "watchlist.json")))
+    since = NOW - timedelta(days=wl.get("window_days", 4)); t0 = time.time()
     jsave(P("release_items.json"), [])   # a failed run must not leave an earlier run's releases behind
-    with ThreadPoolExecutor(8) as ex:
-        for r, root, err in ex.map(get, wl["repos"]):
-            if root is None: failed.append(f"{r['repo']} ({err})"); continue
-            # The feed holds only the newest ~10 releases, so filter by tag before taking per_repo: in monorepos the
-            # package releases (@astrojs/*, @biomejs/*) would otherwise push the main package out.
-            kept = 0
-            for e in root.findall(A + "entry"):
-                if kept >= wl.get("per_repo", 5): break
-                le = e.find(A + "link"); link = le.get("href") if le is not None else None
-                tag = urllib.parse.unquote((link or "").rsplit("/tag/", 1)[-1]) if link and "/tag/" in link else ""
-                if r.get("tag") and not re.search(r["tag"], tag): continue
-                kept += 1
-                title = (e.findtext(A + "title") or tag).strip(); when = e.findtext(A + "updated") or ""
-                lvl = release_level(tag)
-                try: fresh = iso(when) >= since
-                except ValueError: fresh = False
-                if not (link and tag and fresh and lvl) or PRERELEASE.search(tag): skipped += 1; continue
-                if rank[lvl] > allow[r.get("level", "minor")]: skipped += 1; continue
-                name = r["repo"].split("/")[1]
-                out.append({"url": canon(link), "title": title if name.lower() in title.lower() else f"{name} {title}",
-                            "publisher": "github", "feed": "GitHub releases", "tier": "channel", "kind": "github", "published": when,
-                            "snippet": _text(e.findtext(A + "content")),
-                            "release": {"repo": r["repo"], "tag": tag, "level": lvl, "area": r.get("area")}})
+    cs = _cs()
+    states = cs.query("SELECT source_id, last_ok_at, last_http, last_error FROM fetch_state WHERE kind = 'release'")
+    rows = cs.query("SELECT source_id, url, title, snippet, published FROM fetched_items WHERE kind = 'release' AND published >= ?",
+                    [since.strftime("%Y-%m-%dT%H:%M:%SZ")])
+    out, skipped = release_items(wl, rows, since)
+    failed = release_health(wl, states, NOW)
     jsave(P("release_items.json"), out)
     print(f"releases: {len(out)} new stable releases from {len(wl['repos']) - len(failed)} repos ({skipped} skipped: old, pre-release or below level)"
-          f" in {time.time() - t0:.0f}s" + (f"; failed {len(failed)}: " + ", ".join(failed[:5]) if failed else ""))
+          f" in {time.time() - t0:.0f}s" + (f"; not read by the fetcher in the last day {len(failed)}: " + ", ".join(failed[:5]) if failed else ""))
     for it in out: print(f"  {it['release']['level']:5} {it['title']}  {it['url']}")
 
 # ---------- step: candidates ----------

@@ -1,6 +1,6 @@
 # 0013: Coverage beyond frontend: GitHub releases watchlist, primary feeds, pruning
 
-Date: 2026-12-04 · Status: proposed (first version, guesses marked). Builds on 0003 (sparse areas) and 0011 (registry).
+Date: 2026-12-04 · Status: proposed (first version, guesses marked); the feeds are read through the fetcher since 0022. Builds on 0003 (sparse areas) and 0011 (registry).
 
 ## Context
 - 0003: frontend has about 15 newsletters, while AI, Rust, mobile and security have 1–2 or none. Outside frontend,

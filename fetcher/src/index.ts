@@ -1,7 +1,7 @@
-// myreader fetcher (docs/decisions/0012): a Cloudflare Worker that polls the RSS sources in the D1 registry on a
-// cron and stores what it finds in fetch_state / fetched_items. It also receives email newsletters (0016). Social feeds
-// and pages without RSS follow, in that order, as more channels under src/channels/.
-import { CONFIG } from "./config";
+// myreader fetcher (docs/decisions/0012): a Cloudflare Worker that polls the RSS sources in the D1 registry and the
+// watchlist repos' releases (0022) on a cron and stores what it finds in fetch_state / fetched_items. It also receives
+// email newsletters (0016). Social feeds and pages without RSS follow, in that order, as more channels under src/channels/.
+import { CONFIG, RELEASE_REPOS } from "./config";
 import { receive } from "./mail";
 import { runOnce } from "./poll";
 
@@ -14,7 +14,8 @@ export interface Env {
 
 export default {
   async scheduled(controller, env) {
-    const summary = await runOnce({ db: env.DB, fetch: (u, i) => fetch(u, i), now: new Date(controller.scheduledTime), cfg: CONFIG });
+    const summary = await runOnce({ db: env.DB, fetch: (u, i) => fetch(u, i), now: new Date(controller.scheduledTime), cfg: CONFIG,
+      releases: RELEASE_REPOS });
     console.log(JSON.stringify({ event: "fetch_run", ...summary }));
   },
   // Email newsletters (0016): Email Routing hands each message for the newsletter address on n.xuli.dev to this.

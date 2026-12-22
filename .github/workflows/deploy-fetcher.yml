@@ -9,6 +9,7 @@ on:
     paths:
       - "fetcher/**"
       - "cloud.json"
+      - "watchlist.json"   # bundled into the Worker (0022)
       - ".github/workflows/deploy-fetcher.yml"
   workflow_dispatch:
 
