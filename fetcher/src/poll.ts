@@ -4,7 +4,7 @@ import type { ParsedItem } from "./channels/types";
 import type { FetcherConfig } from "./config";
 import { conditionalGet, type FetchFn, type GetResult } from "./http";
 import { nextFetchAt } from "./schedule";
-import { dueSources, knownItemIds, prune, saveFetch, type DueSource, type FetchState, type ItemRow } from "./store";
+import { dueReleases, dueSources, knownItemIds, prune, saveFetch, type DueSource, type FetchState, type ItemRow } from "./store";
 import { isoNow, sha1Hex } from "./text";
 
 export interface Deps {
@@ -12,6 +12,8 @@ export interface Deps {
   fetch: FetchFn;
   now: Date;
   cfg: FetcherConfig;
+  /** Watchlist repos whose releases.atom is polled too (0022); none when absent. */
+  releases?: string[];
 }
 
 export interface SourceResult {
@@ -123,7 +125,10 @@ export interface RunSummary {
 }
 
 export async function runOnce(deps: Deps): Promise<RunSummary> {
-  const due = await dueSources(deps.db, isoNow(deps.now), deps.cfg, deps.cfg.batch);
+  const now = isoNow(deps.now);
+  // Releases take at most half the batch, so the registry's feeds still get polled when they all come due together.
+  const rel = (await dueReleases(deps.db, now, deps.releases ?? [])).slice(0, Math.floor(deps.cfg.batch / 2));
+  const due = [...rel, ...await dueSources(deps.db, now, deps.cfg, deps.cfg.batch - rel.length)];
   const results = await pool(due, deps.cfg.concurrency, async (s) => {
     try {
       return await pollSource(s, deps);

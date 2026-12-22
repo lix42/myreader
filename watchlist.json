@@ -1,5 +1,5 @@
 {
- "_note": "GitHub releases watchlist (docs/decisions/0013). `pipeline.py releases` reads the newest entries of each repo's releases.atom (GET only, no token, no API rate limit) and adds the stable ones as channel items. level: major = x.0.0 only, minor = x.y.0 and up (default), all = every stable release. tag: optional regex a tag must match (monorepos tag many packages). area is a hint for the classifier, not a score input. First version 2026-12-04: the repo picks and levels are guesses to tune from the digests.",
+ "_note": "GitHub releases watchlist (docs/decisions/0013). The fetcher Worker polls each repo's releases.atom into D1, and `pipeline.py releases` adds the stable ones as channel items (0022: the cloud run can't reach these repos on github.com). A change here redeploys the Worker on merge. level: major = x.0.0 only, minor = x.y.0 and up (default), all = every stable release. tag: optional regex a tag must match (monorepos tag many packages). area is a hint for the classifier, not a score input. First version 2026-12-04: the repo picks and levels are guesses to tune from the digests.",
  "window_days": 4,
  "per_repo": 5,
  "repos": [

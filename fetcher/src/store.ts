@@ -75,6 +75,34 @@ export async function dueSources(db: D1Database, now: string, cfg: FetcherConfig
   return r.results ?? [];
 }
 
+/** source_id and feed of a watchlist repo's releases (0022). Not in `sources`: the watchlist is their registry. */
+export const releaseSource = (repo: string) => ({ source_id: "gh:" + repo, feed_url: `https://github.com/${repo}/releases.atom` });
+
+type ReleaseState = Pick<DueSource, "source_id" | "state_url" | "final_url" | "etag" | "last_modified" | "errors" | "fetches"
+  | "not_modified" | "last_ok_at" | "last_entry_at"> & { next_fetch_at: string };
+
+/** Watchlist repos due now, in the shape of a registry source: never fetched, past next_fetch_at, or feed URL changed. */
+export async function dueReleases(db: D1Database, now: string, repos: string[]): Promise<DueSource[]> {
+  if (!repos.length) return [];
+  const srcs = repos.map(releaseSource);
+  const r = await db.prepare(
+    `SELECT source_id, url AS state_url, final_url, etag, last_modified, errors, fetches, not_modified, last_ok_at,
+            last_entry_at, next_fetch_at FROM fetch_state WHERE source_id IN (${qs(srcs.length)})`,
+  ).bind(...srcs.map((s) => s.source_id)).all<ReleaseState>();
+  const st = new Map((r.results ?? []).map((x) => [x.source_id, x]));
+  const due: DueSource[] = [];
+  srcs.forEach((s, i) => {
+    const f = st.get(s.source_id);
+    if (f && f.next_fetch_at > now && f.state_url === s.feed_url) return;
+    // status "active" with no cadence: polled every interval_hours.active_unknown
+    due.push({ ...s, kind: "release", title: repos[i]!, status: "active", cadence_days: null,
+      state_url: f?.state_url ?? null, final_url: f?.final_url ?? null, etag: f?.etag ?? null, last_modified: f?.last_modified ?? null,
+      errors: f?.errors ?? null, fetches: f?.fetches ?? null, not_modified: f?.not_modified ?? null,
+      last_ok_at: f?.last_ok_at ?? null, last_entry_at: f?.last_entry_at ?? null });
+  });
+  return due;
+}
+
 export async function knownItemIds(db: D1Database, sourceId: string): Promise<Set<string>> {
   const r = await db.prepare("SELECT item_id FROM fetched_items WHERE source_id = ?").bind(sourceId).all<{ item_id: string }>();
   return new Set((r.results ?? []).map((x) => x.item_id));

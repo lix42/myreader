@@ -77,6 +77,26 @@ describe("runOnce", () => {
     expect(String(st.next_fetch_at) > "2026-12-04T17:59:59Z").toBe(true); // daily poster: about 6 h later
   });
 
+  it("polls the watchlist repos' releases.atom as kind release, at most half a batch per run (0022)", async () => {
+    addSource(db, "s_webkit", "https://webkit.org/feed/");
+    const atom = (repo: string) => feed(`<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><id>tag:github.com,2008:Repository/1/v19.2.0</id><updated>2026-12-03T18:00:00Z</updated>
+      <link rel="alternate" type="text/html" href="https://github.com/${repo}/releases/tag/v19.2.0"/><title>19.2.0</title>
+      <content type="html">&lt;p&gt;Notes&lt;/p&gt;</content></entry></feed>`, { "content-type": "application/atom+xml; charset=utf-8" });
+    const repos = Array.from({ length: CONFIG.batch }, (_, i) => `o/r${i}`);
+    const routes: Record<string, Route> = { "https://webkit.org/feed/": feed(fx("rss2.xml")) };
+    for (const r of repos) routes[`https://github.com/${r}/releases.atom`] = atom(r);
+    const { f } = fakeFetch(routes);
+    const s1 = await runOnce({ db: db.asD1(), fetch: f, now: T0, cfg: CONFIG, releases: repos });
+    expect(s1).toMatchObject({ due: CONFIG.batch / 2 + 1, failed: 0 }); // the registry feed still gets its turn
+    expect(items(db, "gh:o/r0")[0]).toMatchObject({ kind: "release", title: "19.2.0", published: "2026-12-03T18:00:00Z",
+      url: "https://github.com/o/r0/releases/tag/v19.2.0", baseline: 0 });
+    expect(state(db, "gh:o/r0")).toMatchObject({ kind: "release", url: "https://github.com/o/r0/releases.atom", last_http: 200 });
+    const s2 = await runOnce({ db: db.asD1(), fetch: f, now: hours(0.2), cfg: CONFIG, releases: repos });
+    expect(s2.due).toBe(CONFIG.batch / 2); // the rest of the watchlist
+    expect((await runOnce({ db: db.asD1(), fetch: f, now: hours(0.4), cfg: CONFIG, releases: repos })).due).toBe(0);
+  });
+
   it("is not due again until next_fetch_at, then sends validators and handles 304", async () => {
     addSource(db, "s_webkit", "https://webkit.org/feed/");
     let status = 200;

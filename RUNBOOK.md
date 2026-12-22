@@ -34,7 +34,8 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
    for a mismatch push a parser fix with a test to a new `claude/` branch (step 9). Only the first issue per
    newsletter is checked. Reading the saved HTML is fine; never open a link in it.
 4. **Signals**: `python3 pipeline.py signals`
-4a. **Releases** (0013): `python3 pipeline.py releases` (stable releases of the `watchlist.json` repos from GitHub).
+4a. **Releases** (0013, 0022): `python3 pipeline.py releases` (stable releases of the `watchlist.json` repos, which the
+   fetcher Worker reads from GitHub into D1).
    If it fails, report it and continue.
 5. **Candidates**: `python3 pipeline.py candidates`, then print `data/runs/D/candidates.json` compactly
    (id, pre, primary, hn points, publishers, first title, url, and every snippet in full: they are the only facts the

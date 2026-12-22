@@ -34,7 +34,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `prompts/` | Model prompts (`summarize.md` for `reader.py`) |
 | `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status` (`status prune` lists unsubscribe candidates, 0013), `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
 | `.claude/skills/follow-source/` | Skill: follow an RSS feed or newsletter Li names, end to end |
-| `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds into D1. Redeploys from CI on merge to `main` (0014) |
+| `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds and the watchlist's releases (0022) into D1. Redeploys from CI on merge to `main` (0014) |
 | `selffetch.py` | Read-only views of the fetcher's D1 tables: `status`, `compare` (vs Feedbin) |
 | `cloudstore.py` | Cloudflare D1 (run state) and R2 (Markdown notes) client, stdlib only (0009) |
 | `cloud.json` | Cloudflare account, D1 database and R2 bucket ids (not secrets) |
@@ -42,17 +42,17 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `analyze.py` | Exploratory stats over `cache/` |
 | `tiers.json` | Source tiers (t1 frontend, t2 eng/AI, t3 keyword-gated, ignore) and the t3 keyword gate |
 | `signals.json` | Publisher groups, primary-source domains, link filters, thresholds, source-registry settings |
-| `watchlist.json` | GitHub repos whose stable releases become channel items (0013) |
+| `watchlist.json` | GitHub repos whose stable releases become channel items (0013); the fetcher reads them (0022) |
 | `interests.json` | Stated interests (`-1` mute … `+1` strong), edited by hand |
 | `RUNBOOK.md` | What the scheduled run does, step by step |
 | `docs/setup.md` | Setting up the routine: scheduled task, new account, cloud, db snapshot and seeding |
 | `page/` | Digest page source and its data contract with the pipeline (0010) |
-| `docs/decisions/` | Decision records (0001–0013) |
+| `docs/decisions/` | Decision records (0001–0022) |
 | `docs/findings/` | Dated write-ups from exploration and parked spikes |
 | `docs/TASKS.md`, `docs/tasks/` | To-dos, kept with the `tasks` CLI (`TASKS.md` is generated) |
 | `tests/` | Python unit tests (pytest); config in `pyproject.toml`, tool pins in `requirements-dev.txt` |
 | `.github/workflows/ci.yml` | CI: mypy + pytest, and the fetcher's `tsc` + vitest, on PRs and pushes to `main` |
-| `.github/workflows/deploy-fetcher.yml` | Redeploys the fetcher Worker when `fetcher/` changes on `main` (0014) |
+| `.github/workflows/deploy-fetcher.yml` | Redeploys the fetcher Worker when `fetcher/` or `watchlist.json` changes on `main` (0014) |
 | `data/` *(gitignored)* | Rolling entries window, URL cache, stories log, feedback events, learned interests, per-run outputs |
 | `cache/` *(gitignored)* | Raw exploration pulls |
 | `feedbin.env`, `cloudflare.env` *(gitignored)* | Local-run credentials (or env vars, see below). Cloud runs use environment network secrets |
@@ -66,7 +66,7 @@ python3 sources.py sync            # Feedbin subscriptions -> source registry (D
 python3 pipeline.py extract        # repeat while it says "re-run extract"
 python3 sources.py suggest         # feeds for liked stories' sites we don't follow
 python3 pipeline.py signals
-python3 pipeline.py releases      # GitHub releases watchlist (0013)
+python3 pipeline.py releases      # GitHub releases watchlist, from the fetcher's D1 rows (0013, 0022)
 python3 pipeline.py candidates     # → data/runs/<date>/candidates.json
 # write data/runs/<date>/llm.json (classification; see RUNBOOK step 6)
 python3 pipeline.py finalize       # → data/runs/<date>/digest.json

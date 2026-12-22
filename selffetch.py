@@ -26,18 +26,20 @@ def _ago(s):
 def cmd_status():
     q = _cs().query
     t = q("SELECT COUNT(*) AS n, SUM(errors = 0) AS ok, SUM(errors > 0) AS failing, SUM(next_fetch_at <= ?) AS due, "
-          "SUM(fetches) AS fetches, SUM(not_modified) AS nm FROM fetch_state WHERE kind <> 'newsletter'", [NOW.strftime("%Y-%m-%dT%H:%M:%SZ")])[0]
+          "SUM(fetches) AS fetches, SUM(not_modified) AS nm FROM fetch_state WHERE kind = 'rss'", [NOW.strftime("%Y-%m-%dT%H:%M:%SZ")])[0]
     if not t["n"]:
         print("fetcher: no fetch_state rows yet (not deployed, or the migration has not run)"); return
     print(f"fetcher: {t['n']} sources polled, {t['ok']} healthy, {t['failing']} failing, {t['due']} due now; "
           f"{t['fetches']} fetches, {t['nm'] or 0} answered 304")
-    for r in q("SELECT last_http, COUNT(*) AS n FROM fetch_state WHERE kind <> 'newsletter' GROUP BY last_http ORDER BY n DESC"):
+    for r in q("SELECT last_http, COUNT(*) AS n FROM fetch_state WHERE kind = 'rss' GROUP BY last_http ORDER BY n DESC"):
         print(f"  last HTTP {r['last_http']}: {r['n']}")
+    rl = q("SELECT COUNT(*) AS n, SUM(errors > 0) AS failing, MAX(last_ok_at) AS newest FROM fetch_state WHERE kind = 'release'")[0]
+    if rl["n"]: print(f"  release feeds (0022): {rl['n']} repos, {rl['failing'] or 0} failing, last read {_ago(rl['newest'])}")
     day = (NOW - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     i = q("SELECT COUNT(*) AS n, SUM(first_seen_at >= ? AND baseline = 0) AS day, MAX(first_seen_at) AS newest FROM fetched_items", [day])[0]
     print(f"  items stored {i['n']}, new in the last 24h {i['day'] or 0}, newest first seen {_ago(i['newest'])}")
     cmd_mail(q, day)
-    bad = q("SELECT f.source_id, s.title, f.errors, f.last_http, f.last_error, f.last_ok_at FROM fetch_state f "
+    bad = q("SELECT f.source_id, COALESCE(s.title, f.source_id) AS title, f.errors, f.last_http, f.last_error, f.last_ok_at FROM fetch_state f "
             "LEFT JOIN sources s ON s.source_id = f.source_id WHERE f.errors >= 3 ORDER BY f.errors DESC, s.title LIMIT 30")
     if bad:
         print("  failing 3+ times in a row:")
