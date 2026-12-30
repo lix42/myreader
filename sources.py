@@ -12,7 +12,8 @@ data/sources.json and data/source_suggestions.json are local copies that extract
   add FEED_URL --tier T [--note TEXT] [--force]
                        subscribe in Feedbin and register it (`--force`: our own fetch of the feed failed)
   add-newsletter TITLE SIGNUP_URL --tier T [--note TEXT]
-                       register a newsletter as pending; `sync` links it when its first email reaches Feedbin
+                       register a newsletter as pending; `sync` links it when its first email reaches Feedbin or our
+                       own newsletter address (0016)
   dismiss ORIGIN_KEY   stop suggesting an origin
   follows FEEDBACK     apply the Follow clicks on the page's "Sources to consider" (0024): register each feed for our own
                        fetcher (channel `self`). Never subscribes in Feedbin. After `sync-votes`, before `extract`.
@@ -286,10 +287,26 @@ def describe_sub(s):
             "publisher": pl.publisher_of(s.get("title")), "channel": "feedbin",
             "feedbin_subscription_id": s["id"], "feedbin_feed_id": s["feed_id"]}
 
+def _taken_note(source_id): return f"received by email as {source_id}"
+def take_over_pending(r, meta, rows):
+    """A newsletter Li asked for (`add-newsletter`, status pending) whose email just arrived from the new sender row `r`:
+    `r` takes over what Li gave it, and the pending row is closed with a note naming `r`, so it is listed once. A name
+    match wins over a domain match, for hosts that send several newsletters. Returns the pending row or None."""
+    pending = [p for p in rows.values() if p.get("status") == "pending"]
+    p = confirm_match({"name": meta.get("name")}, pending) or confirm_match(meta, pending)
+    if not p: return None
+    for c in ("title", "publisher", "tier", "origin_key", "site_url", "added_via"):
+        if p.get(c): r[c] = p[c]
+    r["note"] = " ".join(x for x in (p.get("note"), r.get("note")) if x)
+    p["note"] = " ".join(x for x in (p.get("note"), _taken_note(r["source_id"])) if x)
+    p["status"] = "unsubscribed"; p["removed_at"] = TODAY
+    return p
+
 def merge_self_newsletters(rows, states):
     """Newsletters the fetcher received by email (0016) -> registry rows, channel `self`. `states` are its fetch_state
     rows of kind newsletter (source_id, meta, last_entry_at). The Worker picks the source_id; this only registers
-    and refreshes them, so the Worker never writes `sources`. Returns the titles of new rows."""
+    and refreshes them, so the Worker never writes `sources`. A new sender takes over the pending row Li asked for.
+    Returns the titles of new rows."""
     added = []
     for st in states:
         meta = json.loads(st.get("meta") or "{}")
@@ -301,7 +318,8 @@ def merge_self_newsletters(rows, states):
             r = {"source_id": st["source_id"], "kind": "newsletter", "channel": "self", "status": "unchecked",
                  "added_at": now_iso(), "added_via": "self", "title": title, "publisher": pl.publisher_of(title),
                  "note": "received by email (0016)"}
-            rows[r["source_id"]] = r; added.append(title)
+            take_over_pending(r, meta, rows)
+            rows[r["source_id"]] = r; added.append(r["title"])
         r["feed_url"] = "mailto:" + sender
         if not r.get("title"): r["title"] = title
         tier = tier_from_config(r["title"])
@@ -355,6 +373,12 @@ def confirm_match(meta, rows):
             if not shared and not is_mail_host(h) and (dom == h or dom.endswith("." + h)): return r
     return None
 
+def confirm_source(source_id, meta, rows):
+    """The registry newsletter that allows clicking this sender's confirmation. `sync` runs first and may already have
+    closed the pending row Li asked for in favour of this sender (take_over_pending); that request still counts."""
+    note = _taken_note(source_id)
+    return next((r for r in rows if note in (r.get("note") or "")), None) or confirm_match(meta, rows)
+
 def confirm_link(body):
     """The one link in a sign-up confirmation that confirms it, or None. Never an unsubscribe, preference or account
     link (CLAUDE.md newsletter rule), and only https."""
@@ -382,7 +406,7 @@ def cmd_confirm():
         me = rows.get(st["source_id"])
         if not c.get("item_id") or not me or c["item_id"] in (me.get("note") or ""): continue
         label = f"{meta.get('name') or meta.get('sender')}: {c.get('subject')}"
-        match = confirm_match(meta, rows.values())
+        match = confirm_source(st["source_id"], meta, rows.values())
         if not match:
             waiting.append(label + " (sender not followed; Li confirms it by hand if wanted)"); continue
         body = cs.r2_get(f"mail/{(c.get('at') or '')[:10]}/{c['item_id']}.html", bucket="mail")

@@ -12,7 +12,7 @@ pages without RSS come next, in that order.
 | `src/index.ts` | Worker entry: the cron handler, the email handler (and a 404 for HTTP) |
 | `src/mail.ts` | One received newsletter: forward to Feedbin (pilot), check SPF/DKIM, store the HTML in R2 and the issue in D1 |
 | `src/channels/email.ts` | MIME → issue: sender (List-Id, else From), subject, date, web version link, cleaned HTML |
-| `src/poll.ts` | One run: due sources → fetch → parse → new items and state, then prune |
+| `src/poll.ts` | One run: due sources (not feeds with tier `ignore`) → fetch → parse → new items and state, then prune |
 | `src/channels/rss.ts` | RSS 2.0 / RDF / Atom / JSON Feed parser. Later channels go next to it |
 | `src/schedule.ts` | Poll interval from registry status, cadence and errors |
 | `src/http.ts` | Conditional GET with timeout, size cap and charset decoding |

@@ -29,15 +29,18 @@ def _ago(s):
     h = (NOW - iso(s)).total_seconds() / 3600
     return f"{h:.0f}h ago" if h < 48 else f"{h / 24:.0f}d ago"
 
+# Feeds the Worker skips (0002): their old fetch_state rows would count as due, or as failing, forever.
+NOT_IGNORED = "source_id NOT IN (SELECT source_id FROM sources WHERE tier = 'ignore')"
+
 def cmd_status():
     q = _cs().query
     t = q("SELECT COUNT(*) AS n, SUM(errors = 0) AS ok, SUM(errors > 0) AS failing, SUM(next_fetch_at <= ?) AS due, "
-          "SUM(fetches) AS fetches, SUM(not_modified) AS nm FROM fetch_state WHERE kind = 'rss'", [NOW.strftime("%Y-%m-%dT%H:%M:%SZ")])[0]
+          f"SUM(fetches) AS fetches, SUM(not_modified) AS nm FROM fetch_state WHERE kind = 'rss' AND {NOT_IGNORED}", [NOW.strftime("%Y-%m-%dT%H:%M:%SZ")])[0]
     if not t["n"]:
         print("fetcher: no fetch_state rows yet (not deployed, or the migration has not run)"); return
     print(f"fetcher: {t['n']} sources polled, {t['ok']} healthy, {t['failing']} failing, {t['due']} due now; "
           f"{t['fetches']} fetches, {t['nm'] or 0} answered 304")
-    for r in q("SELECT last_http, COUNT(*) AS n FROM fetch_state WHERE kind = 'rss' GROUP BY last_http ORDER BY n DESC"):
+    for r in q(f"SELECT last_http, COUNT(*) AS n FROM fetch_state WHERE kind = 'rss' AND {NOT_IGNORED} GROUP BY last_http ORDER BY n DESC"):
         print(f"  last HTTP {r['last_http']}: {r['n']}")
     rl = q("SELECT COUNT(*) AS n, SUM(errors > 0) AS failing, MAX(last_ok_at) AS newest FROM fetch_state WHERE kind = 'release'")[0]
     if rl["n"]: print(f"  release feeds (0022): {rl['n']} repos, {rl['failing'] or 0} failing, last read {_ago(rl['newest'])}")
@@ -46,7 +49,7 @@ def cmd_status():
     print(f"  items stored {i['n']}, new in the last 24h {i['day'] or 0}, newest first seen {_ago(i['newest'])}")
     cmd_mail(q, day)
     bad = q("SELECT f.source_id, COALESCE(s.title, f.source_id) AS title, f.errors, f.last_http, f.last_error, f.last_ok_at FROM fetch_state f "
-            "LEFT JOIN sources s ON s.source_id = f.source_id WHERE f.errors >= 3 ORDER BY f.errors DESC, s.title LIMIT 30")
+            f"LEFT JOIN sources s ON s.source_id = f.source_id WHERE f.errors >= 3 AND f.{NOT_IGNORED} ORDER BY f.errors DESC, s.title LIMIT 30")
     if bad:
         print("  failing 3+ times in a row:")
         for r in bad:
