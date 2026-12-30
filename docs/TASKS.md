@@ -47,7 +47,7 @@ graph TD
 - [ ] [Switch RSS to our fetcher](tasks/fetcher-rss-cutover.md) — After a few days of dry runs, set read_from.rss to self, with Li's OK · **waits on** `fetcher-read-path`, `fetcher-prerun-refresh`, `registry-activity-from-fetcher`
 - [ ] [Link pending newsletters to their email sender](tasks/link-pending-self-newsletters.md) — add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters · **low priority**
 - [ ] [Take feed activity from our fetcher](tasks/registry-activity-from-fetcher.md) — sources.py sync computes status and cadence from Feedbin entries, and the fetcher schedules by them
-- [ ] [Fix registry duplicates and zero cadence](tasks/registry-dupes-cadence.md) — Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
 - [ ] [Test D1/R2 state sync with a fake API](tasks/test-state-sync.md) — cover state-pull/push, notes and source writes against a stubbed cloudstore
 - [ ] [Annotate Python function signatures](tasks/type-signatures.md) — mypy only checks bodies today; add signatures module by module, then tighten the config · **low priority**
 - [x] [Check fetcher new-item counts before cutover](tasks/fetcher-new-item-check.md) — 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new
+- [x] [Fix registry duplicates and zero cadence](tasks/registry-dupes-cadence.md) — Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
