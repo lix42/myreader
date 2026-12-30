@@ -50,7 +50,7 @@ Li names something to follow; you make it a tracked source end to end. Everythin
    `python3 sources.py add-newsletter "<name>" <sign-up url> --tier <tier> --note "..."`. Then tell Li to sign up
    at that page with the **newsletter address on `n.xuli.dev`** (0016; it is in project memory, never in the repo).
    The next weekday run's `sources.py confirm` clicks the confirmation because the pending row matches it, and
-   `sources.py sync` registers the sender. Newsletters not yet moved still use the Feedbin newsletter address.
+   `sources.py sync` registers the sender, which takes over the pending row (it is then closed). Newsletters not yet moved still use the Feedbin newsletter address.
 7. **Social accounts** (X, Bluesky, Mastodon, YouTube, LinkedIn): not trackable yet (0005). Say so; add nothing.
 
 ## Other requests
