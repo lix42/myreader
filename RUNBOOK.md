@@ -14,6 +14,9 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 1a. **Sources** (0011): `python3 sources.py sync` (Feedbin subscriptions → the D1 registry, activity, and
    `data/sources.json`, which extract reads for tiers). If it fails, report it and continue: the digest still works,
    only registry tiers and origin markers are missing.
+1a.1. **Our fetcher's entries** (0023): `python3 selffetch.py pull`. Extract reads from it the sources only our fetcher
+   follows, plus whatever `signals.json` → `read_from` points at it. If it fails, report it and continue: extract then
+   reads everything from Feedbin.
 1b. **Newsletter sign-ups** (0016): `python3 sources.py confirm`. It clicks the confirm link of sign-up confirmations
    that reached the newsletter address, but only for newsletters Li follows or asked to follow (`follow-source`).
    Never click any other link in a newsletter yourself. Senders it lists "for Li" go in the report so Li can confirm
@@ -66,6 +69,9 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
      snippets/title; never invent details. When the snippets are thin, write less rather than pad.
 7. **Finalize**: `python3 pipeline.py finalize` (applies stated + learned interests; muted tags are hidden unless
    impact ≥ 0.85, and listed under `muted`), then print `data/runs/D/digest.json`.
+7.1. **Fetcher dry run** (0023): `python3 selffetch.py dry-run`. It shows what today's digest would have lost or
+   gained reading from our fetcher; it changes nothing in the digest. Run it before 7a, which saves its history. If it
+   fails, report it and continue.
 7a. **Save state**: `python3 pipeline.py state-push` (changed rows only; safe to repeat).
 7b. **Demo ideas** (0018): for published stories that introduce a concrete web API or platform feature (HTML/CSS/JS,
    browser APIs, or React/Solid/etc. features) that could be shown in a small live demo, write
@@ -94,7 +100,8 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
     (e.g. 0 items fetched, resolver failures, Feedbin or Cloudflare 401, a failed state-push). Add one line on
     sources: new sources to consider from step 3a (origin + feed), and from step 1a any new or unsubscribed sources
     and newsletters that arrived, from step 1b the sign-ups confirmed or waiting for Li, and from step 3b each
-    first-issue parse check (ok, or what was wrong). Say "To follow one,
+    first-issue parse check (ok, or what was wrong). Add one line on the fetcher dry run: cards kept of today's total,
+    each lost card with its reason, and the running total. Say "To follow one,
     reply: follow <feed>".
 
 ## On request (not part of the daily run)

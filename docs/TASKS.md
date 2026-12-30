@@ -16,12 +16,19 @@ graph TD
   email-pilot
   fetcher-broken-feeds
   fetcher-new-item-check
+  fetcher-prerun-refresh
+  fetcher-read-path
+  fetcher-rss-cutover
   haiku-article-summaries
   link-pending-self-newsletters
+  registry-activity-from-fetcher
   registry-dupes-cadence
   test-state-sync
   type-signatures
   email-pilot --> email-cutover
+  fetcher-prerun-refresh --> fetcher-rss-cutover
+  fetcher-read-path --> fetcher-rss-cutover
+  registry-activity-from-fetcher --> fetcher-rss-cutover
 ```
 
 ## Tasks
@@ -29,13 +36,17 @@ graph TD
 **Legend:** `[ ]` todo · `[~]` doing · `[x]` done · `[-]` closed. Each task file's frontmatter is the source of truth; query with `tasks ready`, `tasks show <id>`.
 
 - [~] [Run the email newsletter pilot](tasks/email-pilot.md) — Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
+- [~] [Read the digest from our fetcher, dry run first](tasks/fetcher-read-path.md) — selffetch.py pull + read_from switch + daily dry-run beside Feedbin (0023)
 - [~] [Summaries from the full article, read by Haiku](tasks/haiku-article-summaries.md) — reader.py fetches each candidate's article and has Haiku write the 2-3 sentence summary; only the summary is kept (0017).
 - [ ] [Retire the hijacked Ajaxian feed](tasks/ajaxian-feed-hijacked.md) — The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
 - [ ] [Run the daily digest as a cron app](tasks/cron-app.md) — Parked spike: GitHub Actions cron + daily.py + Claude API, digest page on a D1-backed Worker (docs/findings/2026-12-08-cron-app-spike.md) · **low priority**
 - [ ] [Resolve feeds listed in two tiers](tasks/dedupe-tier-lists.md) — AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json
 - [ ] [Read newsletters from the fetcher](tasks/email-cutover.md) — pipeline.py fetch reads self-received issues from fetched_items + R2 in Feedbin's entry shape; confirm strip on the page; stop forwarding · **waits on** `email-pilot`
 - [ ] [Fix the five feeds the fetcher never reached](tasks/fetcher-broken-feeds.md) — GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap · **low priority**
+- [ ] [Refresh active feeds just before the digest run](tasks/fetcher-prerun-refresh.md) — About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
+- [ ] [Switch RSS to our fetcher](tasks/fetcher-rss-cutover.md) — After a few days of dry runs, set read_from.rss to self, with Li's OK · **waits on** `fetcher-read-path`, `fetcher-prerun-refresh`, `registry-activity-from-fetcher`
 - [ ] [Link pending newsletters to their email sender](tasks/link-pending-self-newsletters.md) — add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters · **low priority**
+- [ ] [Take feed activity from our fetcher](tasks/registry-activity-from-fetcher.md) — sources.py sync computes status and cadence from Feedbin entries, and the fetcher schedules by them
 - [ ] [Fix registry duplicates and zero cadence](tasks/registry-dupes-cadence.md) — Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
 - [ ] [Test D1/R2 state sync with a fake API](tasks/test-state-sync.md) — cover state-pull/push, notes and source writes against a stubbed cloudstore
 - [ ] [Annotate Python function signatures](tasks/type-signatures.md) — mypy only checks bodies today; add signatures module by module, then tighten the config · **low priority**

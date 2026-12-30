@@ -97,12 +97,12 @@ def origin_key(u):
 def is_social(key): return bool(key) and _in(key.split("/")[0], SRC.get("social_hosts", []))
 _REG = None
 def registry():
-    """data/sources.json (from `sources.py sync`) -> {tiers: {feedbin_feed_id: tier}, origins: {origin_key: [status]}}."""
+    """data/sources.json (from `sources.py sync`) -> {tiers: {feedbin_feed_id or source_id: tier}, origins: {origin_key: [status]}}."""
     global _REG
     if _REG is None:
         rows = jload(P("sources.json"), {}).get("sources", [])
-        _REG = {"tiers": {r["feedbin_feed_id"]: r["tier"] for r in rows if r.get("tier") and r.get("feedbin_feed_id")
-                          and r.get("status") != "unsubscribed"}, "origins": {}}
+        _REG = {"tiers": {k: r["tier"] for r in rows if r.get("tier") and r.get("status") != "unsubscribed"
+                          for k in (r.get("feedbin_feed_id"), r.get("source_id")) if k}, "origins": {}}
         for r in rows:
             if r.get("origin_key") and r.get("status") != "unsubscribed":
                 _REG["origins"].setdefault(r["origin_key"], []).append(r["status"])
@@ -329,13 +329,39 @@ def item_is_primary(it):
     """A primary source is the announcement itself: not an inline reference link in a newsletter blurb, and not a
     site's bare homepage, which newsletters link when they name a project (0020)."""
     return not it.get("inline") and not is_homepage(it["url"]) and is_primary(it["url"])
-def cmd_extract(budget=140):
+# ---------- entries from our own fetcher (0023) ----------
+SELF_ENTRIES = "entries_self.json"  # written by `selffetch.py pull`
+SELF_MAX_AGE_H = 12                 # an older pull is a previous run's: ignore it
+def self_entries():
+    """The fetcher's entries pulled for this run, or None when there is no fresh pull."""
+    d = jload(P(SELF_ENTRIES), {})
+    if not d.get("pulled_at") or (NOW - iso(d["pulled_at"])).total_seconds() > SELF_MAX_AGE_H * 3600: return None
+    return d["entries"]
+def _issue_key(feed, title): return tuple(re.sub(r"[\W_]+", "", (x or "").lower()) for x in (feed, title))
+def select_entries(feedbin, mine, read_from):
+    """Which copy of each entry the digest reads -> [(entry, feed title)]. Pure. `feedbin` is [(entry, feed title)],
+    `mine` the fetcher's entries, `read_from` {"rss": ..., "newsletter": ...}, each "feedbin" (default) or "self".
+    - RSS sources only the fetcher follows (registry channel `self`) are always read: Feedbin has no copy.
+    - rss "self": every other RSS entry comes from the fetcher too, none from Feedbin.
+    - newsletter "self": issues received by email replace Feedbin's copy of the same issue. Feedbin still supplies the
+      rest, because most senders haven't moved to the fetcher's address yet (0016)."""
+    rss, news = read_from.get("rss") == "self", read_from.get("newsletter") == "self"
+    use = [e for e in mine if (news if is_newsletter_entry(e) else rss or e.get("self_only"))]
+    have = {_issue_key(e["feed"], e.get("title")) for e in use if is_newsletter_entry(e)}
+    keep = [(e, f) for e, f in feedbin if (_issue_key(f, e.get("title")) not in have if is_newsletter_entry(e) else not rss)]
+    return keep + [(e, e["feed"]) for e in use]
+def feedbin_entries():
+    """This run's Feedbin entries with their feed titles."""
     subs = {s["feed_id"]: s["title"] for s in jload(P("subscriptions.json"), []) or jload(os.path.join(ROOT, "cache", "subscriptions.json"), [])}
+    return [(e, subs.get(e["feed_id"], "?")) for e in jl_read(P("entries.jsonl"))]
+
+def extract_items(pairs, budget=140):
+    """(entry, feed title) pairs -> (items, number of links still unresolved). Resolved links go to url_cache.json."""
     cutoff = (NOW - timedelta(days=TH["window_days"])).isoformat()
     cache = jload(P("url_cache.json"), {}); items, pending = [], []
-    for e in jl_read(P("entries.jsonl")):
+    for e, feed in pairs:
         if (e.get("published") or e["created_at"]) < cutoff: continue
-        its, pend = entry_items(e, subs.get(e["feed_id"], "?")); items += its; pending += pend
+        its, pend = entry_items(e, feed); items += its; pending += pend
     todo = [u for u in dict.fromkeys(pending) if u not in cache]
     t0 = time.time()
     with ThreadPoolExecutor(12) as ex:
@@ -353,8 +379,17 @@ def cmd_extract(budget=140):
         u = canon(tgt)
         if not u or skip_url(u) or needs_resolve(u): continue
         it["url"] = u; out.append(it)
-    jsave(P("items.json"), mark_leads(out))
-    print(f"extract: {len(out)} items, resolved cache {len(cache)}, unresolved left {left}" + (" (re-run extract)" if left else ""))
+    return mark_leads(out), left
+def cmd_extract():
+    mine, read_from = self_entries(), SIG.get("read_from", {})
+    if mine is None:  # Feedbin still has everything but the self-only sources, so the run goes on without the fetcher
+        print("extract: no fetcher entries from this run (selffetch.py pull); reading everything from Feedbin")
+        mine, read_from = [], {}
+    pairs = select_entries(feedbin_entries(), mine, read_from)
+    out, left = extract_items(pairs)
+    jsave(P("items.json"), out)
+    own = sum(1 for e, _ in pairs if "feed" in e)
+    print(f"extract: {len(out)} items from {len(pairs)} entries ({own} read from our fetcher), unresolved left {left}" + (" (re-run extract)" if left else ""))
 
 # ---------- step: signals ----------
 def http_json(u):
@@ -463,8 +498,9 @@ def pre_score(s):
     pts = s["hn"]["points"] + s["lobsters"]["score"]
     lead = TH.get("newsletter_lead_bonus", 0.5) if s.get("lead") else 0
     return len(pubs) + (1.0 if s["primary"] else 0) + lead + 0.6 * math.log1p(pts) / math.log(10)
-def build_stories():
-    items = jload(P("items.json"), []) + jload(P("channel_items.json"), []) + jload(P("release_items.json"), [])
+def build_stories(items=None):
+    """Cluster items by URL and pre-score them. `items` defaults to this run's extract."""
+    items = (jload(P("items.json"), []) if items is None else items) + jload(P("channel_items.json"), []) + jload(P("release_items.json"), [])
     sigcache = jload(P("signals_cache.json"), {}); stories: dict[str, dict[str, Any]] = {}
     for it in items:
         if not it.get("url"): continue
@@ -490,8 +526,8 @@ def build_stories():
         if only_t3 and not any(KW.search(t) for t in s["titles"]) and s["hn"]["points"] < TH["t3_ext_points"]: continue
         s["pre"] = round(pre_score(s), 3); out.append(s)
     return out
-def cmd_candidates(n=100):
-    ss = jload(P("story_state.json"), {}); stories = build_stories()
+def pick_candidates(stories, ss, n=100):
+    """The stories that go to the classifier. Sorts `stories` by pre-score and adds first_seen/reported in place."""
     for s in stories:
         st = ss.get(s["id"], {}); s["first_seen"] = st.get("first_seen", TODAY); s["reported"] = st.get("reported", [])
     stories.sort(key=lambda s: -s["pre"])
@@ -501,15 +537,18 @@ def cmd_candidates(n=100):
     extra = [s for s in stories if not done(s) and s not in pick and s["tiers"] & {"channel", "t2_eng_ai"} and s["hn"]["points"] >= 150][:30]
     # watchlist releases (0013) always reach the classifier: they are primary sources in areas with few newsletters
     extra += [s for s in stories if not done(s) and s not in pick and s not in extra and any(x.get("kind") == "github" for x in s["sources"])][:20]
+    return pick + extra
+def cmd_candidates():
+    stories = build_stories(); chosen = pick_candidates(stories, jload(P("story_state.json"), {}))
     def slim(s):
         return {"id": s["id"], "url": s["url"], "titles": s["titles"][:3], "snippets": s["snippets"][:2], "pre": s["pre"],
                 "publishers": sorted(s["publishers"]), "tiers": sorted(s["tiers"]), "primary": s["primary"], "lead": s["lead"],
                 "hn": s["hn"], "lobsters": s["lobsters"]["score"], "earliest": (s["earliest"] or "")[:10], "first_seen": s["first_seen"],
                 "via": via_of(s["sources"])}
     run = P("runs", TODAY); os.makedirs(run, exist_ok=True)
-    jsave(os.path.join(run, "candidates.json"), [slim(s) for s in pick + extra])
+    jsave(os.path.join(run, "candidates.json"), [slim(s) for s in chosen])
     jsave(os.path.join(run, "all_stories.json"), [dict(slim(s), sources=s["sources"]) for s in stories])
-    print(f"candidates: {len(pick) + len(extra)} of {len(stories)} stories -> data/runs/{TODAY}/candidates.json")
+    print(f"candidates: {len(chosen)} of {len(stories)} stories -> data/runs/{TODAY}/candidates.json")
 
 # ---------- step: finalize ----------
 def final_score(f, density):
