@@ -62,17 +62,19 @@ How each task is actually being carried out. One `##` section per task; append e
 ## email-pilot
 
 **Status:** in progress
-**Updated:** 2026-12-09
+**Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
 - 2026-12-09: 2026-12-09: receiver merged (PR #14) and deployed; bucket, n.xuli.dev routing, rule to the Worker, Feedbin destination (verification pending) and FEEDBIN_FORWARD_TO secret set up. Waiting on Li to verify the forward in Feedbin and sign up the pilot newsletters.
+- 2026-12-30: Compared Dec 9-30: all 11 issues from the 7 moved senders arrived, with the same extracted link titles as Feedbin's copy
 
 ## email-cutover
 
 **Status:** not started
-**Updated:** 2026-12-08
+**Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: pipeline.py fetch reads self-received issues from fetched_items + R2 in Feedbin's entry shape; confirm strip on the page; stop forwarding
+- 2026-12-30: Reading built with 0023 (selffetch.py pull, read_from.newsletter); left: switch the setting, the confirm strip, stop forwarding, move the other senders
 
 ## link-pending-self-newsletters
 
@@ -88,3 +90,32 @@ How each task is actually being carried out. One `##` section per task; append e
 
 - 2026-12-08: filed. Goal: Fetch each summary-eligible candidate's article, have a fast model (Haiku) read it and write the 2-3 sentence summary; keep only the summary, never the article body in D1/R2. Fit to the Agent SDK app's structure.
 - 2026-12-08: Built reader.py, prompts/summarize.md and decision 0017; finalize prefers article summaries. Waiting on the API key in TechDaily for a real run.
+
+## fetcher-read-path
+
+**Status:** in progress
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: selffetch.py pull + read_from switch + daily dry-run beside Feedbin (0023)
+- 2026-12-30: Built and run against live data (read-only): today's 4 cards all kept. Backtest Dec 15-30: 93 of 94 feed or newsletter cards were in the fetcher at run time, 1 late. Left: watch the first weekday dry runs.
+
+## fetcher-rss-cutover
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: After a few days of dry runs, set read_from.rss to self, with Li's OK
+
+## fetcher-prerun-refresh
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
+
+## registry-activity-from-fetcher
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: sources.py sync computes status and cadence from Feedbin entries, and the fetcher schedules by them

@@ -204,6 +204,11 @@
   "email.interviewcake.com",
   "libhunt.com"
  ],
+ "read_from": {
+  "_note": "Where the digest reads each kind of entry (docs/decisions/0023): feedbin, or self for our fetcher. RSS sources only the fetcher follows are read either way. selffetch.py dry-run compares the two while this says feedbin.",
+  "rss": "feedbin",
+  "newsletter": "feedbin"
+ },
  "thresholds": {
   "window_days": 10,
   "new": 2.0,

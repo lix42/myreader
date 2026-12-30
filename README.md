@@ -35,7 +35,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status` (`status prune` lists unsubscribe candidates, 0013), `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
 | `.claude/skills/follow-source/` | Skill: follow an RSS feed or newsletter Li names, end to end |
 | `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds and the watchlist's releases (0022) into D1. Redeploys from CI on merge to `main` (0014) |
-| `selffetch.py` | Read-only views of the fetcher's D1 tables: `status`, `compare` (vs Feedbin) |
+| `selffetch.py` | Read-only views of the fetcher's D1 tables: `status`, `compare` (vs Feedbin). `pull` hands its entries to `extract`, `dry-run` checks a digest that reads from it (0023) |
 | `cloudstore.py` | Cloudflare D1 (run state) and R2 (Markdown notes) client, stdlib only (0009) |
 | `cloud.json` | Cloudflare account, D1 database and R2 bucket ids (not secrets) |
 | `migrations/` | D1 schema, numbered SQL files applied by `pipeline.py d1-migrate` |
@@ -63,6 +63,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 python3 pipeline.py state-pull     # restore run state from D1
 python3 pipeline.py fetch
 python3 sources.py sync            # Feedbin subscriptions -> source registry (D1), data/sources.json
+python3 selffetch.py pull          # our fetcher's entries, after sources.py sync (0023)
 python3 pipeline.py extract        # repeat while it says "re-run extract"
 python3 sources.py suggest         # feeds for liked stories' sites we don't follow
 python3 pipeline.py signals
