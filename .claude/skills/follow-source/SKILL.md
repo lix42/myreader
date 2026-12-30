@@ -55,6 +55,8 @@ Li names something to follow; you make it a tracked source end to end. Everythin
 
 ## Other requests
 - "Not interested" in a suggestion: `python3 sources.py dismiss <origin_key>`.
+- Stop following a feed that only our fetcher follows (Follow button on the page, 0024; `channel` is `self`):
+  `python3 sources.py unfollow <source_id>` (printed when it was followed, and by `lookup`).
 - "What do we follow / what's dead?": `python3 sources.py status` (summary), `status active|slow|dormant|dead|pending`
   (lists), `status dupes` (same title subscribed more than once), `status suggestions`.
   Removing dead feeds is Li's call in Feedbin; never unsubscribe.

@@ -9,8 +9,9 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
 
 ## Hard rules
 - **Feedbin: GET only**, with one exception: `sources.py add` may subscribe a feed **Li asked to follow**
-  (skill `follow-source`, 0011). The scheduled run never subscribes. Never mark entries read, star, unsubscribe or
-  change anything else in the account.
+  (skill `follow-source`, 0011). The scheduled run never subscribes in Feedbin; it registers the
+  feeds Li pressed Follow on for our own fetcher only (0024). Never mark entries read, star, unsubscribe or change
+  anything else in the account.
 - **Never print, copy or move `feedbin.env` or `cloudflare.env`**, the `FEEDBIN_*` or `CLOUDFLARE_API_TOKEN` environment variables, and never put credentials
   in code, output, commits or the artifact.
 - **Newsletter links**: never follow unsubscribe, preference, share or account links. Keep the `skip_*` filters in
@@ -30,6 +31,7 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
   Li's go-ahead. Never run `wrangler deploy` by hand otherwise. D1 migrations stay manual and only when Li says so.
 - **The source registry lives in D1** (0011): every RSS feed and newsletter we collect, its status and cadence.
   Follow new sources with the `follow-source` skill, so Feedbin and the registry stay in step.
+  The page's Follow button is the exception: it registers for our fetcher only (0024).
 - **Run state and the FE demo-ideas table live in D1** (0009, 0018). Cloud runs start with `state-pull` and must
   `state-push` (and `ideas.py add`) before they end, or the run's state is lost. The old `demo-ideas.md` in R2 is
   an archive since 0018; the page shows the table from `demo_ideas/all`.
