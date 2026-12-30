@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import pytest
 
 import pipeline as pl
@@ -24,7 +26,7 @@ def test_canon_rejects_non_web_urls(raw):
 
 def test_canon_is_idempotent():
     u = pl.canon("https://www.example.com/a/?utm_campaign=x&q=1")
-    assert pl.canon(u) == u
+    assert u and pl.canon(u) == u
 
 
 @pytest.mark.parametrize("url, want", [
@@ -94,7 +96,7 @@ def test_sid_is_stable_and_short():
 
 
 def test_iso_accepts_z_suffix():
-    assert pl.iso("2026-12-01T12:00:00Z").utcoffset().total_seconds() == 0
+    assert pl.iso("2026-12-01T12:00:00Z").utcoffset() == timedelta(0)
 
 
 @pytest.mark.parametrize("url", [

@@ -1,5 +1,6 @@
 """reader.py (0017): article extraction, resumability and the model call, with no network and no API key."""
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -80,8 +81,19 @@ def test_api_key_prefers_own_variable_and_skips_empty():
 def test_fetch_page_never_follows_a_redirect_into_a_subscription_link():
     import urllib.error
     import urllib.request
-    h = reader.SafeRedirect()
+    h: Any = reader.SafeRedirect()  # no response body or real headers here
     req = urllib.request.Request("https://example.com/a")
     with pytest.raises(urllib.error.HTTPError):
         h.redirect_request(req, None, 302, "Found", {}, "https://react.statuscode.com/leave/abc")
     assert h.redirect_request(req, None, 302, "Found", {}, "https://example.com/b").full_url == "https://example.com/b"
+
+
+def test_main_counts_this_runs_results(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("anthropic")
+    monkeypatch.setattr(pl, "P", lambda *a: str(tmp_path.joinpath(*a)))
+    monkeypatch.setenv("MYREADER_ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(reader, "read_one", lambda client, c: {"ok": True, "summary": "s"} if c["id"] == "a" else {"ok": False, "error": "http_404"})
+    pl.jsave(pl.P("runs", pl.TODAY, "candidates.json"), [{"id": "a"}, {"id": "b"}])
+    reader.main()
+    out = capsys.readouterr().out
+    assert "1 summarized, 1 failed of 2" in out and "(http_404 1)" in out

@@ -5,12 +5,13 @@ Usage: feedbin_fetch.py meta | entries [days] | ids FILE
 """
 import base64, json, os, re, sys, time, urllib.request, urllib.error
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")
 API = "https://api.feedbin.com/v2"
 
-def creds():
+def creds() -> dict[str, str]:
     """FEEDBIN_EMAIL / FEEDBIN_PASSWORD from the environment first (cloud runs, CI), else feedbin.env next to
     this script (local runs). Values are never printed."""
     env = {k: os.environ[k] for k in ("FEEDBIN_EMAIL", "FEEDBIN_PASSWORD") if os.environ.get(k)}
@@ -29,7 +30,7 @@ def creds():
 
 H = creds()
 
-def get(url):
+def get(url: str) -> tuple[Any, str, int]:
     if not url.startswith("http"):
         url = API + url
     for attempt in range(4):
@@ -45,17 +46,18 @@ def get(url):
             if e.code == 404:
                 return None, "", 404
             raise SystemExit(f"HTTP {e.code} on {url.split('?')[0]}")
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
-def next_link(link):
+def next_link(link: str | None) -> str | None:
     m = re.search(r'<([^>]+)>;\s*rel="next"', link or "")
     return m.group(1) if m else None
 
-def save(name, data):
+def save(name: str, data: Any) -> None:
     with open(os.path.join(CACHE, name), "w") as f:
         json.dump(data, f)
     print(f"{name}: {len(data) if hasattr(data,'__len__') else 'ok'}")
 
-def meta():
+def meta() -> None:
     _, _, st = get("/authentication.json"); print("auth", st)
     for name, path in [("subscriptions", "/subscriptions.json?mode=extended"),
                        ("taggings", "/taggings.json"),
@@ -65,11 +67,11 @@ def meta():
                        ("recently_read_ids", "/recently_read_entries.json")]:
         data, _, _ = get(path); save(name + ".json", data or [])
 
-def entries(days=60, budget=160):
+def entries(days: int = 60, budget: float = 160) -> None:
     t0 = time.time()
     state_f = os.path.join(CACHE, "entries_state.json")
     out_f = os.path.join(CACHE, "entries.jsonl")
-    st = json.load(open(state_f)) if os.path.exists(state_f) else {}
+    st: dict[str, Any] = json.load(open(state_f)) if os.path.exists(state_f) else {}
     if st and not st.get("done"):
         pass
     else:
@@ -88,7 +90,7 @@ def entries(days=60, budget=160):
     json.dump(st, open(state_f, "w"))
     print("entries", st["count"], "done" if st["done"] else "more pages remain")
 
-def by_ids(idfile, outname):
+def by_ids(idfile: str, outname: str) -> None:
     ids = json.load(open(os.path.join(CACHE, idfile)))
     have = set()
     p = os.path.join(CACHE, "entries.jsonl")

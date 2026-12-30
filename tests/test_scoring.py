@@ -43,7 +43,7 @@ def test_final_score_density_discounts_busy_areas():
 
 
 def test_pre_score_ignores_channel_publishers():
-    s = {"publishers": {"a", "b", "hn", "lobsters"}, "hn": {"points": 99}, "lobsters": {"score": 0}, "primary": True}
+    s: pl.Story = {"publishers": {"a", "b", "hn", "lobsters"}, "hn": {"points": 99}, "lobsters": {"score": 0}, "primary": True}
     assert pl.pre_score(s) == pytest.approx(2 + 1.0 + 0.6 * math.log1p(99) / math.log(10))
 
 
@@ -93,17 +93,18 @@ def test_tier_of_prefers_config_then_registry(registry, monkeypatch):
 def test_origin_info_statuses(registry, src_cfg):
     registry["origins"].update({"a.com": ["active", "dead"], "b.com": ["pending"], "c.com": ["dead"]})
     sugg = {"d.com": {"status": "proposed", "feed_url": "https://d.com/feed"}}
-    assert pl.origin_info("https://a.com/x", sugg)["status"] == "followed"
-    assert pl.origin_info("https://b.com/x", sugg)["status"] == "pending"
-    assert pl.origin_info("https://c.com/x", sugg)["status"] == "silent"
+    def status(url): return (pl.origin_info(url, sugg) or {}).get("status")
+    assert status("https://a.com/x") == "followed"
+    assert status("https://b.com/x") == "pending"
+    assert status("https://c.com/x") == "silent"
     assert pl.origin_info("https://d.com/x", sugg) == {"key": "d.com", "status": "new", "social": False, "feed": "https://d.com/feed"}
     assert pl.origin_info("https://news.ycombinator.com/item?id=1", sugg) is None
 
 
 def test_pre_score_lead_bonus(monkeypatch):
     monkeypatch.setitem(pl.TH, "newsletter_lead_bonus", 0.5)
-    s = {"publishers": {"a"}, "hn": {"points": 0}, "lobsters": {"score": 0}, "primary": False}
-    assert pl.pre_score(dict(s, lead=True)) == pytest.approx(pl.pre_score(s) + 0.5)
+    s: pl.Story = {"publishers": {"a"}, "hn": {"points": 0}, "lobsters": {"score": 0}, "primary": False}
+    assert pl.pre_score({**s, "lead": True}) == pytest.approx(pl.pre_score(s) + 0.5)
 
 
 def test_homepages_and_inline_links_are_not_primary(monkeypatch):

@@ -14,7 +14,7 @@ rr_entries = L("recently_read_entries.json") + [ents[i] for i in rr if i in ents
 sub_by_feed = {s["feed_id"]: s for s in subs}
 tags = collections.defaultdict(list)
 for t in tg: tags[t["feed_id"]].append(t["name"])
-def is_nl(e): return "newsletters.feedbinusercontent.com" in (e.get("url") or "")
+def is_nl(e: dict[str, Any]) -> bool: return "newsletters.feedbinusercontent.com" in (e.get("url") or "")
 per: collections.defaultdict[Any, dict[str, Any]] = collections.defaultdict(lambda: {"n": 0, "read": 0, "star": 0, "nl": 0, "last": ""})
 for e in ents.values():
     p = per[e["feed_id"]]; p["n"] += 1; p["read"] += e["id"] not in unread; p["star"] += e["id"] in starred

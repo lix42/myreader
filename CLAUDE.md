@@ -44,6 +44,8 @@ Start with `README.md`, then `docs/decisions/` for why things are the way they a
   `data/interests_learned.json`.
 - **Tests**: run `mypy` and `pytest` (and `npm run typecheck && npm test` in `fetcher/`) before pushing; CI runs
   them on every PR. New pure logic gets a test in `tests/`. Tests must not reach the network or any account.
+- **Types**: every function outside `tests/` has a full signature; mypy enforces it for the modules listed in
+  `pyproject.toml`. Registry rows are `sources.Source`, clustered stories `pipeline.Story`, other records `pipeline.Row`.
 - **Pipeline steps are resumable and idempotent per run date.** `finalize` can be re-run for the same day. Each
   shell step must fit one short call (about 150 s).
 - **Scoring is deterministic in `pipeline.py`.** The LLM step only supplies features (area, impact, tags,

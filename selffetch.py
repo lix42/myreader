@@ -13,23 +13,25 @@ It never writes to either and never fetches feeds itself.
 """
 import json, os, statistics, sys
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Container, Iterable, Mapping
 from datetime import datetime, timedelta, timezone
+from types import ModuleType
 from typing import Any
 
 import pipeline as pl
-from pipeline import P, TODAY, jload, jl_read, jsave, canon, iso
+from pipeline import P, Row, Story, TODAY, jload, jl_read, jsave, canon, iso
 
 NOW = datetime.now(timezone.utc)
 
-def _cs():
+def _cs() -> ModuleType:
     import cloudstore; return cloudstore
 
-def _ago(s):
+def _ago(s: str | None) -> str:
     if not s: return "never"
     h = (NOW - iso(s)).total_seconds() / 3600
     return f"{h:.0f}h ago" if h < 48 else f"{h / 24:.0f}d ago"
 
-def cmd_status():
+def cmd_status() -> None:
     q = _cs().query
     t = q("SELECT COUNT(*) AS n, SUM(errors = 0) AS ok, SUM(errors > 0) AS failing, SUM(next_fetch_at <= ?) AS due, "
           "SUM(fetches) AS fetches, SUM(not_modified) AS nm FROM fetch_state WHERE kind = 'rss'", [NOW.strftime("%Y-%m-%dT%H:%M:%SZ")])[0]
@@ -52,7 +54,7 @@ def cmd_status():
         for r in bad:
             print(f"    {r['errors']:>2}x  HTTP {r['last_http']:<3}  last ok {_ago(r['last_ok_at']):>9}  {r['title']}: {r['last_error']}")
 
-def cmd_mail(q, day):
+def cmd_mail(q: Callable[..., list[Row]], day: str) -> None:
     """Newsletters received by email (0016): senders, issues, and sign-ups waiting for Li to confirm."""
     m = q("SELECT COUNT(*) AS senders, SUM(fetches) AS issues, MAX(last_fetch_at) AS newest FROM fetch_state WHERE kind = 'newsletter'")[0]
     if not m["senders"]:
@@ -63,7 +65,7 @@ def cmd_mail(q, day):
         c = json.loads(r["meta"]); conf = c.get("confirm") or {}
         print(f"    confirm sign-up? {c.get('name') or c.get('sender')}: {conf.get('subject')} ({_ago(conf.get('at'))})")
 
-def compare(feedbin_entries, sources, items, since):
+def compare(feedbin_entries: Iterable[Row], sources: Iterable[Row], items: Iterable[Row], since: str) -> Row:
     """Pure: Feedbin entries (pipeline's entries.jsonl rows) vs fetched_items rows, per registry source.
     -> {sources, feedbin, matched, only_self, lead_hours: [...], worst: [(title, matched, total)]}"""
     by_feed = {s["feedbin_feed_id"]: s for s in sources if s.get("feedbin_feed_id") and s.get("kind") == "rss"}
@@ -93,7 +95,7 @@ def compare(feedbin_entries, sources, items, since):
     out["worst"].sort(key=lambda w: (w[1] / w[2], -w[2]))
     return out
 
-def cmd_compare(days=7):
+def cmd_compare(days: int = 7) -> None:
     since = (NOW - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     entries = jl_read(P("entries.jsonl"))
     sources = jload(P("sources.json"), {}).get("sources", [])
@@ -113,12 +115,12 @@ def cmd_compare(days=7):
         print(f"  missing {tot - hit} of {tot}: {t}")
 
 # ---------- reading from the fetcher (0023) ----------
-def rss_entry(it):
+def rss_entry(it: Row) -> Row:
     """A fetched_items RSS row -> an entry in Feedbin's shape. There is no content: D1 only holds the snippet (0012)."""
     return {"id": it["item_id"], "feed_id": it["source_id"], "url": it.get("url"), "title": it.get("title") or "",
             "summary": it.get("snippet") or "", "content": "", "published": it.get("published"), "created_at": it["first_seen_at"]}
 
-def to_entries(rows, bodies, confirms):
+def to_entries(rows: Iterable[Row], bodies: Mapping[str, str | None], confirms: Container[str | None]) -> tuple[list[Row], list[str]]:
     """fetched_items rows joined to their source (feed, channel) -> (entries, titles of issues whose HTML is missing).
     Sign-up confirmations (`confirms`: item ids) are left out: extract must never queue their links. Pure."""
     out, missing = [], []
@@ -134,7 +136,7 @@ def to_entries(rows, bodies, confirms):
         out.append(e)
     return out, missing
 
-def cmd_pull():
+def cmd_pull() -> None:
     cs = _cs()
     since = (NOW - timedelta(days=pl.TH["window_days"])).strftime("%Y-%m-%dT%H:%M:%SZ")
     # baseline = 1: undated items already in a feed on its first fetch, so not news
@@ -154,7 +156,7 @@ def cmd_pull():
     print(f"pull: {len(entries) - n} RSS posts ({own} from sources only our fetcher follows) and {n} newsletter issues"
           + (f"; issue HTML missing in R2: {', '.join(missing)}" if missing else ""))
 
-def missing_issues(feedbin, mine):
+def missing_issues(feedbin: Iterable[tuple[Row, str]], mine: Iterable[Row]) -> list[str]:
     """Issues Feedbin has from senders that already reach our address, but the fetcher doesn't: those sent after the
     sender's first issue here. Pure; `feedbin` is [(entry, feed title)]."""
     have: set[tuple] = set(); first: dict[str, str] = {}
@@ -170,7 +172,7 @@ def missing_issues(feedbin, mine):
     return list(out.values())
 
 NOT_FETCHED = "not in the fetcher"
-def dry_diff(cards, live, mine_all, mine_picked):
+def dry_diff(cards: list[Row], live: Container[str], mine_all: Iterable[Story], mine_picked: list[Story]) -> Row:
     """Today's digest cards against a run that reads from the fetcher. Pure. `cards` are [{id, title, url, ids}] with
     every story id merged into the card; `live` the ids of all stories of the real run; `mine_all` / `mine_picked` the
     fetcher run's stories and candidates. A card is kept if any of its stories would still have been classified."""
@@ -180,7 +182,7 @@ def dry_diff(cards, live, mine_all, mine_picked):
     new = [{"id": s["id"], "title": s["titles"][0] if s["titles"] else s["url"], "url": s["url"]} for s in mine_picked if s["id"] not in live]
     return {"cards": len(cards), "kept": len(cards) - len(lost), "lost": lost, "new": new}
 
-def note_arrivals(history, ids, today):
+def note_arrivals(history: dict[str, Row], ids: Container[str], today: str) -> dict[str, Row]:
     """Cards an earlier dry run lost whose story the fetcher has by now were late, not missed: mark them `arrived`."""
     for day, h in history.items():
         for c in h["lost"]:
@@ -188,7 +190,7 @@ def note_arrivals(history, ids, today):
     return history
 
 DRY_RUN_DAYS = 21  # history kept in state.json
-def cmd_dry_run():
+def cmd_dry_run() -> None:
     if all(pl.SIG.get("read_from", {}).get(k) == "self" for k in ("rss", "newsletter")):
         print("dry-run: the digest already reads from the fetcher, nothing to compare"); return
     mine = pl.self_entries()

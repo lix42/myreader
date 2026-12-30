@@ -12,11 +12,14 @@ Article text lives only in memory: it is never written to disk, D1, R2 or the lo
 the run's logs may be public. Resumable: ids that succeeded, or failed for good, are skipped on a re-run.
 """
 import os, sys, time, threading, urllib.request, urllib.error
+from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from html.parser import HTMLParser
-from typing import Any
+from http.client import HTTPMessage
+from typing import IO, Any
 
 import pipeline as pl
+from pipeline import Row
 
 CFG = pl.SIG.get("reader", {})
 PROMPT = open(os.path.join(pl.ROOT, "prompts", "summarize.md")).read()
@@ -30,28 +33,28 @@ PERMANENT = {"no_article", "not_html", "skipped_url", "refusal"}
 
 class ArticleText(HTMLParser):
     """Visible text of a page, with the text inside <article> and <main> kept separately (the likely post body)."""
-    def __init__(s):
+    def __init__(s) -> None:
         super().__init__(convert_charrefs=True)
         s.skip = 0; s.depth = {"article": 0, "main": 0}
         s.parts: dict[str, list[str]] = {"article": [], "main": [], "body": []}
-    def handle_starttag(s, tag, attrs):
+    def handle_starttag(s, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in SKIP_TAGS: s.skip += 1
         if tag in s.depth: s.depth[tag] += 1
         if tag in BLOCK_TAGS: s._add("\n")
-    def handle_startendtag(s, tag, attrs):
+    def handle_startendtag(s, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "br": s._add("\n")
-    def handle_endtag(s, tag):
+    def handle_endtag(s, tag: str) -> None:
         if tag in SKIP_TAGS: s.skip = max(0, s.skip - 1)
         if tag in s.depth: s.depth[tag] = max(0, s.depth[tag] - 1)
         if tag in BLOCK_TAGS: s._add("\n")
-    def handle_data(s, d):
+    def handle_data(s, d: str) -> None:
         if not s.skip: s._add(d)
-    def _add(s, t):
+    def _add(s, t: str) -> None:
         s.parts["body"].append(t)
         for k, n in s.depth.items():
             if n: s.parts[k].append(t)
 
-def _clean(parts):
+def _clean(parts: Iterable[str]) -> str:
     lines = (" ".join(l.split()) for l in "".join(parts).split("\n"))
     return "\n".join(l for l in lines if l)
 
@@ -67,7 +70,8 @@ def article_text(page: str, limit: int) -> str:
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
     """Follow redirects, but never into a link that skip_url refuses (an unsubscribe or preference page)."""
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage,
+                         newurl: str) -> urllib.request.Request | None:
         if pl.skip_url(newurl): raise urllib.error.HTTPError(newurl, 451, "redirect to a skipped URL", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 OPENER = urllib.request.build_opener(SafeRedirect)
@@ -103,7 +107,7 @@ def summarize(client: Any, title: str, text: str) -> tuple[str | None, str | Non
     if out.startswith("NO_ARTICLE"): return None, "no_article"
     return " ".join(out.split()), None
 
-def read_one(client: Any, cand: dict) -> dict:
+def read_one(client: Any, cand: Row) -> Row:
     page, err = fetch_page(cand["url"])
     if err: return {"ok": False, "error": err}
     text = article_text(page or "", CFG.get("article_chars", 20000))
@@ -112,7 +116,7 @@ def read_one(client: Any, cand: dict) -> dict:
     summary, err = summarize(client, title, text)
     return {"ok": True, "summary": summary} if summary else {"ok": False, "error": err}
 
-def todo(cands: list, done: dict) -> list:
+def todo(cands: list[Row], done: dict[str, Row]) -> list[Row]:
     """Candidates still to read: never tried, or failed for a reason worth retrying."""
     out = []
     for c in cands:
@@ -122,16 +126,16 @@ def todo(cands: list, done: dict) -> list:
         out.append(c)
     return out
 
-def api_key(env=None) -> str | None:
+def api_key(env: Mapping[str, str] | None = None) -> str | None:
     """The first non-empty key variable. Never printed."""
     env = os.environ if env is None else env
     return next((env[v] for v in KEY_VARS if env.get(v)), None)
 
-def main():
+def main() -> None:
     run = pl.P("runs", pl.TODAY); path = os.path.join(run, "read.json")
     cands = pl.jload(os.path.join(run, "candidates.json"), None)
     if cands is None: sys.exit("read: no candidates.json for today; run `pipeline.py candidates` first")
-    done: dict = pl.jload(path, {})
+    done: dict[str, Row] = pl.jload(path, {})
     left = todo(cands, done)
     if not left: return print(f"read: nothing to do ({sum(1 for r in done.values() if r.get('ok'))} summaries)")
     key = api_key()
@@ -158,11 +162,11 @@ def main():
     ex.shutdown(wait=False, cancel_futures=True)
     with lock: pl.jsave(path, dict(done))
     errs: dict[str, int] = {}
-    for i in futs:
+    for i in futs.values():
         rr = done.get(i)
         if rr and not rr.get("ok"): errs[rr["error"]] = errs.get(rr["error"], 0) + 1
     remaining = len(todo(cands, done))
-    print(f"read: {sum(1 for i in futs if done.get(i, {}).get('ok'))} summarized, {sum(errs.values())} failed of {len(futs)} "
+    print(f"read: {sum(1 for i in futs.values() if done.get(i, {}).get('ok'))} summarized, {sum(errs.values())} failed of {len(futs)} "
           f"in {time.time() - t0:.0f}s; {sum(1 for r in done.values() if r.get('ok'))} summaries in total"
           + (" (" + ", ".join(f"{k} {v}" for k, v in sorted(errs.items())) + ")" if errs else "")
           + (f"; {remaining} left, re-run read" if remaining else ""))
