@@ -41,7 +41,6 @@ graph TD
 - [ ] [Fix the five feeds the fetcher never reached](tasks/fetcher-broken-feeds.md) — GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap · **low priority**
 - [ ] [Refresh active feeds just before the digest run](tasks/fetcher-prerun-refresh.md) — About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
 - [ ] [Switch RSS to our fetcher](tasks/fetcher-rss-cutover.md) — After a few days of dry runs, set read_from.rss to self, with Li's OK · **waits on** `fetcher-read-path`, `fetcher-prerun-refresh`, `registry-activity-from-fetcher`
-- [ ] [Link pending newsletters to their email sender](tasks/link-pending-self-newsletters.md) — add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters · **low priority**
 - [ ] [Take feed activity from our fetcher](tasks/registry-activity-from-fetcher.md) — sources.py sync computes status and cadence from Feedbin entries, and the fetcher schedules by them
 - [ ] [Fix registry duplicates and zero cadence](tasks/registry-dupes-cadence.md) — Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
 - [ ] [Test D1/R2 state sync with a fake API](tasks/test-state-sync.md) — cover state-pull/push, notes and source writes against a stubbed cloudstore
@@ -51,3 +50,4 @@ graph TD
 - [x] [Run the email newsletter pilot](tasks/email-pilot.md) — Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
 - [x] [Check fetcher new-item counts before cutover](tasks/fetcher-new-item-check.md) — 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new
 - [x] [Summaries from the full article, read by Haiku](tasks/haiku-article-summaries.md) — reader.py fetches each candidate's article and has Haiku write the 2-3 sentence summary; only the summary is kept (0017).
+- [x] [Link pending newsletters to their email sender](tasks/link-pending-self-newsletters.md) — add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters · **low priority**

@@ -169,6 +169,45 @@ def test_merge_self_newsletters_registers_and_refreshes():
     assert so.merge_self_newsletters(rows, [st]) == [] and rows[sid]["last_entry_at"] == "2026-12-10T16:30:00Z"
 
 
+def _pending(sid, title, origin, tier="t1_frontend"):
+    return {"source_id": sid, "kind": "newsletter", "channel": "feedbin", "status": "pending", "title": title, "feed_url": None,
+            "site_url": f"https://{origin}/", "origin_key": origin, "publisher": title, "tier": tier, "added_via": "li", "note": "Li asked"}
+
+
+def _mail(sid, name, sender):
+    import json
+    return {"source_id": sid, "last_entry_at": "2026-12-10T16:30:00Z",
+            "meta": json.dumps({"sender": sender, "from": sender, "name": name})}
+
+
+def test_email_sender_takes_over_the_pending_row(src_cfg):
+    rows = {"s_p": _pending("s_p", "This Week in React", "thisweekinreact.com", "t2_eng_ai")}
+    st = _mail("s_mail", "Sébastien Lorber", "sebastien@thisweekinreact.com")  # only the domain matches
+    assert so.merge_self_newsletters(rows, [st]) == ["This Week in React"]
+    assert [i for i, r in rows.items() if r["status"] not in ("pending", "unsubscribed")] == ["s_mail"]
+    new, old = rows["s_mail"], rows["s_p"]
+    assert (new["title"], new["origin_key"], new["added_via"]) == ("This Week in React", "thisweekinreact.com", "li")
+    assert new["channel"] == "self" and new["tier"] and "Li asked" in new["note"]
+    assert old["status"] == "unsubscribed" and old["removed_at"] and "s_mail" in old["note"]
+    # sync runs before confirm: the closed request still lets the run click this sender's confirmation, and only this one's
+    import json
+    assert so.confirm_source("s_mail", json.loads(st["meta"]), rows.values()) is old
+    other = {"name": "Other", "from": "x@other.example"}
+    assert so.confirm_source("s_other", other, rows.values()) is None
+    # the next sync changes nothing
+    snapshot = json.dumps(rows, sort_keys=True)
+    assert so.merge_self_newsletters(rows, [st]) == [] and json.dumps(rows, sort_keys=True) == snapshot
+
+
+def test_pending_take_over_prefers_the_name_and_ignores_strangers(src_cfg):
+    rows = {"s_a": _pending("s_a", "Alpha Letter", "news.example"), "s_b": _pending("s_b", "Beta Letter", "news.example")}
+    so.merge_self_newsletters(rows, [_mail("s_x", "Stranger", "x@other.example")])
+    assert rows["s_a"]["status"] == rows["s_b"]["status"] == "pending"
+    so.merge_self_newsletters(rows, [_mail("s_mb", "Beta Letter", "beta@news.example")])
+    assert (rows["s_a"]["status"], rows["s_b"]["status"]) == ("pending", "unsubscribed")
+    assert rows["s_mb"]["title"] == "Beta Letter"
+
+
 FEEDBIN_ROWS = [
     {"kind": "newsletter", "channel": "feedbin", "status": "active", "title": "Node Weekly",
      "feed_url": "http://cooperpress.com?" + "a" * 40, "origin_key": None},

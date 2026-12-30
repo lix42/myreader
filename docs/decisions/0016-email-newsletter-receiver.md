@@ -110,3 +110,14 @@ Date: 2026-12-08 · Status: accepted (Li, 2026-12-08), receiving on `n.xuli.dev`
   Mismatches get a parser fix with a test on a `claude/` branch. Later issues are not rechecked.
 - `entry_items` now accepts issues received by email (`self_issue_entry`, URL `self-newsletter:<item_id>`), which the
   cutover task also needs.
+
+## Amendment, 2026-12-30: a new sender takes over the pending row
+- A newsletter registered with `add-newsletter` stayed `pending` when its issues came by email, because `sync` only
+  linked Feedbin subscriptions. Now, when `sync` registers a new sender, it looks for a pending row that
+  `confirm_match` pairs with it (by name first, then domain or List-Id). The sender's row takes the title, tier, site,
+  origin and note Li gave, and the pending row is closed (`unsubscribed`, with a note naming the sender's row).
+- `confirm` runs after `sync`, so it also accepts the closed row as Li's request for that sender. Otherwise closing it
+  would stop the run from clicking the sign-up confirmation.
+- Only a new sender row takes over. A known sender on the same domain must not close a request for another newsletter.
+- While issues are still forwarded to Feedbin, `sync` may link the pending row to the Feedbin copy first. The
+  newsletter then has a Feedbin row and an email row, like the other pilot newsletters, until the email cutover.

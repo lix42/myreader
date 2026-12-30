@@ -81,10 +81,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## link-pending-self-newsletters
 
-**Status:** not started
-**Updated:** 2026-12-10
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-10: filed. Goal: add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters
+- 2026-12-30: Done. merge_self_newsletters: a new sender row takes over the pending row confirm_match pairs with it (name first, then domain or List-Id), keeping its title, tier, site and origin; the pending row is closed as unsubscribed with a note naming the sender row. confirm runs after sync, so confirm_source still counts the closed row as Li's request. While Feedbin gets a forwarded copy, sync may link the pending row to Feedbin first (0016 amendment).
 
 ## haiku-article-summaries
 
