@@ -44,4 +44,4 @@ Channel badges (RSS / NL / HN) and a "not followed" / "feed silent" marker per s
 section with the rest of the run (filter box, area chips, rank/newest sort, paged 60 at a time; `/` focuses the filter),
 and a "Sources to consider" list at the end. An "Ideas" view (`#ideas`, the header button) shows the FE demo ideas
 as a table with status filters (0018). Date picker with previous/next, jump to the newest digest when the page regains focus, keyboard shortcuts
-(`j`/`k` move, `h` or `s` like, `l` dislike, `o` or `v` open), vote toggles, opened stories dimmed, light and dark themes.
+(`j`/`k` move, `n`/`p` jump to the next/previous section, `h` or `s` like, `l` dislike, `o` or `v` open), vote toggles, opened stories dimmed, light and dark themes.
