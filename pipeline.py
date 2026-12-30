@@ -123,7 +123,7 @@ def origin_info(url, suggestions):
     k = origin_key(url)
     if not k: return None
     sts = registry()["origins"].get(k, [])
-    if any(s in ("active", "slow", "unchecked") for s in sts): st = "followed"
+    if any(s in ("active", "slow", "unchecked", "merged") for s in sts): st = "followed"
     elif "pending" in sts: st = "pending"
     elif sts: st = "silent"
     else: st = "new"

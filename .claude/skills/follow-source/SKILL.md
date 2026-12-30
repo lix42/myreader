@@ -59,6 +59,7 @@ Li names something to follow; you make it a tracked source end to end. Everythin
   `python3 sources.py unfollow <source_id>` (printed when it was followed, and by `lookup`).
 - "What do we follow / what's dead?": `python3 sources.py status` (summary), `status active|slow|dormant|dead|pending`
   (lists), `status dupes` (same title subscribed more than once), `status suggestions`.
+  `merged` means followed: another row stands for the same newsletter (0025), and this one is still collected.
   Removing dead feeds is Li's call in Feedbin; never unsubscribe.
 
 ## Report

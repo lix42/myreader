@@ -34,10 +34,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## registry-dupes-cadence
 
-**Status:** not started
-**Updated:** 2026-12-08
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
+- 2026-12-30: New status `merged` (0025): sync keeps one live row per newsletter title and marks the others; entries are still collected. Cadence counts newsletter emails within 12 h as one issue, and is never 0. Checked read-only against the live registry: 12 rows merge across 9 newsletters, and no live newsletter has a cadence under a day. Rows change at the next sync, cadences within a week of it.
 
 ## fetcher-broken-feeds
 

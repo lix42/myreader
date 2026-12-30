@@ -48,6 +48,47 @@ def test_activity(now):
     assert so.activity([]) == (None, None, 0)
 
 
+def test_activity_counts_an_issue_once(now):
+    # two addresses get every weekly issue, minutes apart, once across midnight UTC
+    dates = [(now - timedelta(days=d, minutes=m)).isoformat() for d in (1, 8, 15, 22) for m in (0, 8, 51)]
+    assert so.activity(dates, "newsletter") == ((now - timedelta(days=1)).isoformat(timespec="seconds"), 7.0, 4)
+    daily = [(now - timedelta(days=d)).isoformat() for d in (1, 2, 3, 4)]
+    assert so.activity(daily, "newsletter")[1:] == (1.0, 4)
+    # an RSS feed that posts several times a day keeps its short cadence; one batch timestamp is no cadence
+    assert so.activity([(now - timedelta(hours=h)).isoformat() for h in (1, 4, 7)])[1] == 0.12
+    assert so.activity([now.isoformat()] * 5)[1:] == (None, 5)
+
+
+def _nl(i, title, status, added, **kw):
+    return dict({"source_id": i, "kind": "newsletter", "title": title, "status": status, "added_at": added}, **kw)
+
+
+def test_mark_merged_keeps_one_live_row_per_newsletter(src_cfg):
+    rows = [_nl("pulse", "The Pragmatic Engineer", "active", "2024"), _nl("podcast", "The Pragmatic Engineer", "active", "2023"),
+            _nl("old", "The Pragmatic Engineer", "dead", "2022"), _nl("wait", "The Pragmatic Engineer", "pending", "2021"),
+            _nl("epic", "Kent C. Dodds", "slow", "2020"), _nl("kcd", "Kent C. Dodds", "active", "2025"),
+            _nl("s1", "Substack", "active", "2023"), _nl("s2", "Substack", "active", "2024"),
+            _nl("feed", "Kent C. Dodds", "active", "2019", kind="rss")]
+    so.mark_merged(rows)
+    assert {r["source_id"]: r["status"] for r in rows} == {
+        "podcast": "active", "pulse": "merged", "old": "dead", "wait": "pending", "kcd": "active", "epic": "merged",
+        "s1": "active", "s2": "active", "feed": "active"}
+
+
+def test_merged_row_takes_over_when_the_kept_one_goes(now, src_cfg):
+    recent = (now - timedelta(days=3)).isoformat()
+    rows = [_nl("a", "Letter", "unsubscribed", "2023", last_entry_at=recent), _nl("b", "Letter", "merged", "2024", last_entry_at=recent)]
+    for r in rows: r["status"] = so.status_of(r["last_entry_at"], r["status"])
+    so.mark_merged(rows)
+    assert [r["status"] for r in rows] == ["unsubscribed", "active"]
+
+
+def test_merged_origin_counts_as_followed(monkeypatch):
+    import pipeline as pl
+    monkeypatch.setattr(pl, "_REG", {"tiers": {}, "origins": {"epicweb.dev": ["merged"]}})
+    assert pl.origin_info("https://epicweb.dev/post", {})["status"] == "followed"
+
+
 @pytest.mark.parametrize("age, current, want", [
     (10, None, "active"), (100, "active", "slow"), (400, None, "dormant"), (1000, None, "dead"),
     (10, "pending", "pending"), (10, "unsubscribed", "unsubscribed"),
@@ -211,7 +252,7 @@ def test_pending_take_over_prefers_the_name_and_ignores_strangers(src_cfg):
 FEEDBIN_ROWS = [
     {"kind": "newsletter", "channel": "feedbin", "status": "active", "title": "Node Weekly",
      "feed_url": "http://cooperpress.com?" + "a" * 40, "origin_key": None},
-    {"kind": "newsletter", "channel": "feedbin", "status": "active", "title": "Bytes",
+    {"kind": "newsletter", "channel": "feedbin", "status": "merged", "title": "Bytes",
      "feed_url": "http://ui.dev?" + "b" * 40, "origin_key": "bytes.dev"},
     {"kind": "newsletter", "channel": "feedbin", "status": "unsubscribed", "title": "Old Letter",
      "feed_url": "http://old.example?" + "c" * 40, "origin_key": None},
@@ -229,6 +270,7 @@ FEEDBIN_ROWS = [
     ({"name": "Random Substack", "from": "random@substack.com"}, None),  # shared host alone never matches
     ({"name": "Spam Weekly", "from": "x@spam.example"}, None),  # only its own self row: not followed
     ({"name": "Old Letter", "from": "a@old.example"}, None),  # unsubscribed
+    ({"name": "Tyler", "from": "tyler@ui.dev"}, "Bytes"),  # merged rows are followed (0025)
 ])
 def test_confirm_match(src_cfg, meta, want):
     r = so.confirm_match(meta, FEEDBIN_ROWS)
