@@ -126,3 +126,45 @@ How each task is actually being carried out. One `##` section per task; append e
 **Updated:** 2026-12-30
 
 - 2026-12-30: filed. Goal: sources.py sync computes status and cadence from Feedbin entries, and the fetcher schedules by them
+
+## likes-page-editor
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: Inline editor for one quote and one note per story, hidden until asked for (0026)
+
+## likes-data-sync
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: annotations table in myreader, a separate myreader-likes D1, and a run step that keeps it in step (0026)
+
+## likes-quote-suggestions
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: The run prepares up to 3 word-for-word quotes per main story for the editor (0026)
+
+## likes-site
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: TanStack Start app in site/: list by day, tags, search and the design system, on local sample data (0026)
+
+## likes-launch
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: CI deploy, custom domain, two redirects, Cloudflare Access sign-in, and the first copy of existing likes (0026)
+
+## likes-go-public
+
+**Status:** not started
+**Updated:** 2026-12-30
+
+- 2026-12-30: filed. Goal: Remove the sign-in once Li has looked through the site and says so (0026)

@@ -20,6 +20,12 @@ graph TD
   fetcher-read-path
   fetcher-rss-cutover
   haiku-article-summaries
+  likes-data-sync
+  likes-go-public
+  likes-launch
+  likes-page-editor
+  likes-quote-suggestions
+  likes-site
   link-pending-self-newsletters
   registry-activity-from-fetcher
   registry-dupes-cadence
@@ -29,6 +35,10 @@ graph TD
   fetcher-prerun-refresh --> fetcher-rss-cutover
   fetcher-read-path --> fetcher-rss-cutover
   registry-activity-from-fetcher --> fetcher-rss-cutover
+  likes-launch --> likes-go-public
+  likes-site --> likes-launch
+  likes-page-editor --> likes-quote-suggestions
+  likes-data-sync --> likes-site
 ```
 
 ## Tasks
@@ -41,6 +51,12 @@ graph TD
 - [ ] [Fix the five feeds the fetcher never reached](tasks/fetcher-broken-feeds.md) — GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap · **low priority**
 - [ ] [Refresh active feeds just before the digest run](tasks/fetcher-prerun-refresh.md) — About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
 - [ ] [Switch RSS to our fetcher](tasks/fetcher-rss-cutover.md) — After a few days of dry runs, set read_from.rss to self, with Li's OK · **waits on** `fetcher-read-path`, `fetcher-prerun-refresh`, `registry-activity-from-fetcher`
+- [ ] [Copy likes, quotes and notes to the site's database](tasks/likes-data-sync.md) — annotations table in myreader, a separate myreader-likes D1, and a run step that keeps it in step (0026)
+- [ ] [Make the liked articles site public](tasks/likes-go-public.md) — Remove the sign-in once Li has looked through the site and says so (0026) · **waits on** `likes-launch` · **blocked**
+- [ ] [Launch the site privately on likes.xuli.dev](tasks/likes-launch.md) — CI deploy, custom domain, two redirects, Cloudflare Access sign-in, and the first copy of existing likes (0026) · **waits on** `likes-site`
+- [ ] [Add quotes and notes on the digest page](tasks/likes-page-editor.md) — Inline editor for one quote and one note per story, hidden until asked for (0026)
+- [ ] [Suggest quotes with Sonnet](tasks/likes-quote-suggestions.md) — The run prepares up to 3 word-for-word quotes per main story for the editor (0026) · **waits on** `likes-page-editor`
+- [ ] [Build the liked articles site](tasks/likes-site.md) — TanStack Start app in site/: list by day, tags, search and the design system, on local sample data (0026) · **waits on** `likes-data-sync`
 - [ ] [Take feed activity from our fetcher](tasks/registry-activity-from-fetcher.md) — sources.py sync computes status and cadence from Feedbin entries, and the fetcher schedules by them
 - [ ] [Test D1/R2 state sync with a fake API](tasks/test-state-sync.md) — cover state-pull/push, notes and source writes against a stubbed cloudstore
 - [x] [Retire the hijacked Ajaxian feed](tasks/ajaxian-feed-hijacked.md) — The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
