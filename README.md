@@ -32,7 +32,7 @@ The step-by-step procedure is in [`RUNBOOK.md`](RUNBOOK.md). The reasoning is in
 | `feedbin_fetch.py` | Read-only Feedbin v2 client (GET only); also used for one-off exploration pulls |
 | `reader.py` | Reads each candidate's article and has Haiku write its summary (0017); article text is never stored |
 | `prompts/` | Model prompts (`summarize.md` for `reader.py`) |
-| `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status` (`status prune` lists unsubscribe candidates, 0013), `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss` |
+| `sources.py` | Source registry in D1 (0011): `sync`, `suggest`, `status` (`status prune` lists unsubscribe candidates, 0013), `lookup`, `add` (the one Feedbin write), `add-newsletter`, `dismiss`, `follows` (the page's Follow clicks → our fetcher, 0024), `unfollow` |
 | `.claude/skills/follow-source/` | Skill: follow an RSS feed or newsletter Li names, end to end |
 | `fetcher/` | Self-hosted fetcher (0012): Cloudflare Worker polling the registry's RSS feeds and the watchlist's releases (0022) into D1. Redeploys from CI on merge to `main` (0014) |
 | `selffetch.py` | Read-only views of the fetcher's D1 tables: `status`, `compare` (vs Feedbin). `pull` hands its entries to `extract`, `dry-run` checks a digest that reads from it (0023) |
@@ -97,11 +97,12 @@ Every RSS feed and newsletter we collect is a row in the D1 `sources` table (001
 dormant, dead, pending) and how often it posts. To follow something new, ask Claude ("follow https://...") and the
 `follow-source` skill checks whether it is tracked, finds the feed, subscribes it in Feedbin and registers it.
 `python3 sources.py status` summarizes the registry. The digest shows how each story reached us and whether its site
-is followed, and lists feeds for sites behind stories Li liked.
+is followed, and lists feeds for sites behind stories Li liked. The Follow button there registers the feed for our own fetcher only, at
+the next weekday run (0024).
 
 ## Outside the repo
 
 - The digest page is a claude.ai artifact (link in `RUNBOOK.md`). Its source is `page/digest.html` (0010); its
-  database holds the `digests`, `votes` and `events` collections.
+  database holds the `digests`, `votes`, `events`, `follows` and `demo_ideas` collections.
 - The weekday scheduled task ("Tech news digest (cloud)", 8:40 AM PT, ready by 9) follows `RUNBOOK.md`. How to recreate it, and how
   to copy the page db locally or seed a new page: [`docs/setup.md`](docs/setup.md).

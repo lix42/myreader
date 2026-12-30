@@ -22,10 +22,15 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
    Never click any other link in a newsletter yourself. Senders it lists "for Li" go in the report so Li can confirm
    them by hand if wanted. If it fails, report it and continue.
 2. **Sync feedback** (0006, 0007): `db_query` the page's `votes` collection (ordered by `updatedAt`, limit 1000) and the
-   `events` collection (documents are per digest date with `opens` and `seen` maps; read all of them, limit 100). Write
-   `{"votes": [{id, data}...], "events": [{id, data}...]}` to `data/runs/D/feedback.json` (`mkdir -p` first; use a python
+   `events` collection (documents are per digest date with `opens` and `seen` maps; read all of them, limit 100), and the
+   `follows` collection (limit 1000; Li's Follow clicks, 0024; a missing collection is an empty list). Write
+   `{"votes": [{id, data}...], "events": [{id, data}...], "follows": [{id, data}...]}` to `data/runs/D/feedback.json` (`mkdir -p` first; use a python
    one-liner with json.dumps of what you read), then run `python3 pipeline.py sync-votes data/runs/D/feedback.json`
    and `python3 pipeline.py interests`.
+2a. **Follow clicks** (0024): `python3 sources.py follows data/runs/D/feedback.json`. Sources Li pressed Follow on, under
+   "Sources to consider", are registered for our own fetcher. It never writes to Feedbin. If it fails, report it and
+   continue: the requests stay on the page and the next run applies them. The report (step 10) names the
+   sources it followed or failed on.
 3. **Extract**: `python3 pipeline.py extract`. Repeat while it says "re-run extract".
 3a. **Source suggestions** (0011): `python3 sources.py suggest`. Liked or opened stories whose site no live source
    covers get a feed lookup. New ones are printed for the report. It never subscribes. If it fails, report it and continue.
@@ -90,7 +95,7 @@ mean the artifact db tools (ArtifactData `query` / `get` / `set`) on the digest 
 9. **Commit**: no commit is needed for data (state and demo ideas are in D1, `data/` is gitignored). Only commit if you
    changed code/config: push it to a new `claude/` branch, never `main`, and say so in the report.
    **Follow-up replies**: if Li replies in the run's session saying they reacted to the digest (votes, opens),
-   re-run step 2 right away (re-read `votes` and `events`, rewrite `feedback.json`, `sync-votes`, `interests`), then
+   re-run step 2 right away (re-read `votes`, `events` and `follows`, rewrite `feedback.json`, `sync-votes`, `interests`) and step 2a, then
    `state-push`, and report the new counts. Don't republish the digest.
    If Li replies asking to follow a source (a suggestion or a URL), use the `follow-source` skill.
    If Li replies about a demo idea (add one, or mark one planned / built / dropped), use `ideas.py add` or

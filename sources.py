@@ -14,6 +14,9 @@ data/sources.json and data/source_suggestions.json are local copies that extract
   add-newsletter TITLE SIGNUP_URL --tier T [--note TEXT]
                        register a newsletter as pending; `sync` links it when its first email reaches Feedbin
   dismiss ORIGIN_KEY   stop suggesting an origin
+  follows FEEDBACK     apply the Follow clicks on the page's "Sources to consider" (0024): register each feed for our own
+                       fetcher (channel `self`). Never subscribes in Feedbin. After `sync-votes`, before `extract`.
+  unfollow SOURCE_ID   stop polling a feed that only our fetcher follows (the row stays, as `unsubscribed`)
   confirm              click sign-up confirmations that arrived by email (0016) for newsletters Li follows or asked
                        to follow; others are listed for Li. After `sync`.
   parse-check [--done SOURCE_ID VERDICT]
@@ -21,7 +24,7 @@ data/sources.json and data/source_suggestions.json are local copies that extract
                        comparison (RUNBOOK 3b). --done records the verdict on the sender's row.
 
 Feedbin: GET only, except `add`, which sends POST /v2/subscriptions.json for a feed Li asked to follow. The scheduled
-run uses sync and suggest only. Feeds and pages are fetched with GET; links that look like unsubscribe/share are skipped.
+run never uses it: `follows` registers feeds for our own fetcher only (0024). Feeds and pages are fetched with GET; links that look like unsubscribe/share are skipped.
 """
 import email.utils, hashlib, html, json, os, re, statistics, sys, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
@@ -283,6 +286,21 @@ def merge_self_newsletters(rows, states):
         if last and (not r.get("last_entry_at") or to_dt(last) > to_dt(r["last_entry_at"])): r["last_entry_at"] = last
     return added
 
+def refresh_self_feeds(rows, states, items):
+    """Activity of the feeds only our fetcher follows (channel `self`, 0024), from its own tables: Feedbin can't tell us,
+    and without this they would age to dormant and be polled every 3 days. `states`: fetch_state (source_id,
+    last_entry_at); `items`: fetched_items (source_id, published). Retention is about 30 days, so a feed with too few
+    items to measure keeps the cadence it was registered with."""
+    dates: dict[str, list[str]] = {}
+    for it in items: dates.setdefault(it["source_id"], []).append(it["published"])
+    for st in states:
+        r = rows.get(st["source_id"])
+        if not r or r.get("channel") != "self" or r.get("kind") != "rss": continue
+        last = activity([st.get("last_entry_at")] + dates.get(st["source_id"], []))[0]
+        if last and (not r.get("last_entry_at") or to_dt(last) > to_dt(r["last_entry_at"])): r["last_entry_at"] = last
+        cad = activity(dates.get(st["source_id"], []))[1]
+        if cad: r["cadence_days"] = cad
+
 # ---------- sign-up confirmations (0016) ----------
 CONFIRM_TEXT = re.compile(r"\b(confirm|verify|activate|yes,? (subscribe|sign me up|i want)|complete (my|your) (subscription|sign.?up))", re.I)
 # CLAUDE.md: never follow unsubscribe, preference, share or account links. (skip_domains is a story filter, not this.)
@@ -396,6 +414,11 @@ def cmd_parse_check(a):
             print(f"   - [{g['kind']}] {g['title'][:100]} -> {g.get('raw_target') or g.get('url') or g['raw']}")
 
 def _title_key(t): return re.sub(r"[\W_]+", "", (t or "").lower())
+def rows_by_feed(rows):
+    """norm_feed -> registry row that a Feedbin subscription to that feed belongs to. A feed our fetcher already follows
+    (0024) keeps its row when it is later subscribed in Feedbin too; a Feedbin row for the same feed wins."""
+    return {norm_feed(r["feed_url"]): r for r in sorted(rows, key=lambda r: r.get("channel") == "feedbin")
+            if r.get("feed_url") and (r.get("channel") == "feedbin" or r["kind"] == "rss")}
 def cmd_sync():
     import feedbin_fetch as fb
     cs = _cs(); t0 = time.time()
@@ -404,7 +427,7 @@ def cmd_sync():
     rows = {r["source_id"]: r for r in load_sources(cs)}
     before = {i: dict(r) for i, r in rows.items()}
     by_sub = {r["feedbin_subscription_id"]: r for r in rows.values() if r.get("feedbin_subscription_id")}
-    by_feed = {norm_feed(r["feed_url"]): r for r in rows.values() if r.get("feed_url") and r.get("channel") == "feedbin"}
+    by_feed = rows_by_feed(rows.values())
     pending = [r for r in rows.values() if r["status"] == "pending"]
     seen, added, linked, renamed = set(), [], [], 0
     for s in subs:
@@ -464,6 +487,11 @@ def cmd_sync():
     try: mail_states = cs.query("SELECT source_id, meta, last_entry_at FROM fetch_state WHERE kind = 'newsletter'")
     except SystemExit: mail_states = []  # fetcher tables missing: nothing received by email yet
     by_mail = merge_self_newsletters(rows, mail_states)
+    if any(r.get("channel") == "self" and r["kind"] == "rss" for r in rows.values()):
+        own = "JOIN sources s ON s.source_id = x.source_id WHERE s.channel = 'self' AND s.kind = 'rss'"
+        try: refresh_self_feeds(rows, cs.query(f"SELECT x.source_id, x.last_entry_at FROM fetch_state x {own}"),
+                                cs.query(f"SELECT x.source_id, x.published FROM fetched_items x {own} AND x.published IS NOT NULL"))
+        except SystemExit as e: print("  self-followed feeds not refreshed:", e)
     for r in rows.values(): r["status"] = status_of(r.get("last_entry_at"), r["status"]) if r["status"] != "dead" or r.get("last_entry_at") else "dead"
     changed = [r for i, r in rows.items() if before.get(i) != r]
     save_sources(changed, cs)
@@ -595,7 +623,7 @@ def cmd_status(what=""):
 # ---------- lookup / add (Li asks to follow something) ----------
 def tracked_matches(url, rows, subs=None):
     nf, k = norm_feed(url), origin_key(canon(url) or url)
-    out = [{"source_id": r["source_id"], "title": r["title"], "kind": r["kind"], "status": r["status"], "tier": r.get("tier"),
+    out = [{"source_id": r["source_id"], "title": r["title"], "kind": r["kind"], "channel": r.get("channel"), "status": r["status"], "tier": r.get("tier"),
             "feed_url": r["feed_url"], "last_entry_at": r.get("last_entry_at"), "match": "feed" if norm_feed(r["feed_url"]) == nf else "origin"}
            for r in rows if r.get("feed_url") and norm_feed(r["feed_url"]) == nf or (k and r.get("origin_key") == k)]
     for s in subs or []:
@@ -648,7 +676,7 @@ def cmd_add(a):
     if code == 300: print(json.dumps({"result": "choose a feed", "options": body}, indent=1, ensure_ascii=False)); sys.exit(2)
     if code == 404 or not body: raise SystemExit(f"add: Feedbin found no feed at {url}")
     d = describe_sub(body)
-    r = next((x for x in rows if x.get("feedbin_subscription_id") == body["id"]), None) or \
+    r = next((x for x in rows if x.get("feedbin_subscription_id") == body["id"]), None) or rows_by_feed(rows).get(norm_feed(body["feed_url"])) or \
         {"source_id": new_id(body["feed_url"], {x["source_id"] for x in rows}), "added_at": body.get("created_at") or now_iso(), "removed_at": None}
     sk = origin_key(canon(url) or "")
     sugg = {s["origin_key"]: s for s in load_suggestions(cs)}
@@ -661,7 +689,7 @@ def cmd_add(a):
         if not r.get("origin_key"): r["origin_key"] = origin_key(canon(v.get("site_url") or "") or "") or sk
     save_sources([r], cs)
     acc = [sugg[k] for k in {r.get("origin_key"), sk} if k in sugg and sugg[k]["status"] != "accepted"]
-    for s in acc: s["status"] = "accepted"; s["note"] = f"followed {TODAY} as {r['title']}"
+    for s in acc: s["status"] = "accepted"; s["note"] = f"followed {TODAY} as {r['title']}"; s["checked_at"] = now_iso()
     if acc: save_suggestions(acc, cs)
     print(json.dumps({"result": "subscribed" if code == 201 else "was already in Feedbin, registered",
                       "source": {k: r.get(k) for k in ("source_id", "title", "kind", "tier", "status", "feed_url", "site_url", "origin_key",
@@ -687,7 +715,91 @@ def cmd_add_newsletter(a):
 def cmd_dismiss(k):
     cs = _cs(); s = next((x for x in load_suggestions(cs) if x["origin_key"] == k), None)
     if not s: raise SystemExit(f"no suggestion for {k}")
-    s["status"] = "dismissed"; s["note"] = f"dismissed {TODAY}"; save_suggestions([s], cs); print(f"dismissed {k}")
+    s["status"] = "dismissed"; s["note"] = f"dismissed {TODAY}"; s["checked_at"] = now_iso(); save_suggestions([s], cs); print(f"dismissed {k}")
+
+# ---------- Follow clicks on the digest page (0024) ----------
+def tier_for_suggestion(s, stories):
+    """Tier for a feed followed with one click: from the areas of the stories Li liked there. `stories`: id -> record."""
+    areas = [a for a in (((stories.get(i) or {}).get("features") or {}).get("area") for i in s.get("story_ids") or []) if a]
+    return "t1_frontend" if areas and areas.count("frontend") * 2 >= len(areas) else "t2_eng_ai"
+
+def apply_follows(docs, rows, sugg, stories, check=validate):
+    """The page's `follows` docs -> registry rows for our own fetcher (kind rss, channel self). Mutates `rows`
+    (source_id -> row) and `sugg` (origin_key -> suggestion). The feed always comes from our own suggestion, never from
+    the page's doc. Docs stay on the page and come back every run, so a request older than the suggestion's last
+    decision (checked_at) is never applied again: a source Li dropped later stays dropped. An undo pressed after a run
+    already applied the click takes the feed back out (only a feed that our fetcher alone follows).
+    -> (results for the page, changed rows, changed suggestions)"""
+    results, new_rows, new_sugg = [], [], []
+    def live_at(url): return [r for r in rows.values() if r["status"] != "unsubscribed" and norm_feed(r.get("feed_url")) == norm_feed(url)]
+    for doc in docs:
+        d = doc.get("data", doc); k = d.get("origin_key")
+        if not k: continue
+        s = sugg.get(k); at = to_dt(d.get("updatedAt"))
+        decided = to_dt(s.get("checked_at")) if s and s["status"] in ("accepted", "dismissed") else None
+        newer = bool(at and (not decided or at > decided))
+        if not d.get("follow"):
+            if s and s["status"] == "accepted" and newer:
+                for r in live_at(s["feed_url"]):
+                    if r.get("channel") == "self" and r["kind"] == "rss":
+                        r.update(status="unsubscribed", removed_at=TODAY); new_rows.append(r)
+                        s.update(status="proposed", note=f"follow undone {TODAY}", checked_at=now_iso()); new_sugg.append(s)
+            continue
+        res = {"origin_key": k, "requested_at": d.get("updatedAt"), "title": (s or {}).get("title") or k}
+        results.append(res)
+        if not s or not s.get("feed_url"):
+            res.update(status="failed", note="no feed known for this site"); continue
+        live = live_at(s["feed_url"])
+        if s["status"] == "accepted" and live:
+            if newer: s["checked_at"] = now_iso(); new_sugg.append(s)  # seen: it must not re-follow the feed if Li drops it later
+            res.update(status="followed", title=live[0]["title"]); continue
+        if decided and not newer: res["status"] = "dropped"; continue
+        v = {"ok": False} if live else check(s["feed_url"])
+        feed = v["feed_url"] if v["ok"] else s["feed_url"]
+        live = live or live_at(feed)  # the suggestion may redirect to a feed we already have
+        if live: r = live[0]
+        else:
+            title = (v.get("title") if v["ok"] else None) or s.get("title") or k
+            old = next((r for r in rows.values() if norm_feed(r.get("feed_url")) in (norm_feed(feed), norm_feed(s["feed_url"]))), None)
+            r = old or {"source_id": new_id(feed, rows), "added_at": now_iso(), "added_via": "suggestion"}
+            r.update(kind="rss", channel="self", title=title, feed_url=feed, site_url=v.get("site_url") or s.get("site_url"), origin_key=k,
+                     publisher=pl.publisher_of(title), tier=tier_from_config(title) or tier_for_suggestion(s, stories),
+                     feedbin_subscription_id=None, feedbin_feed_id=None, removed_at=None, status="unchecked",
+                     note=f"followed on the digest page {TODAY} (0024)" + ("" if v["ok"] else f"; not readable from the run: {v['error']}"))
+            if v["ok"]:
+                r.update(last_entry_at=v["last_item_at"], cadence_days=v["cadence_days"], entries_90d=v["entries_90d"], checked_at=now_iso())
+                r["status"] = status_of(v["last_item_at"], None)
+            rows[r["source_id"]] = r; new_rows.append(r)
+        s.update(status="accepted", feed_url=r["feed_url"], note=f"followed {TODAY} as {r['title']}", checked_at=now_iso())
+        new_sugg.append(s); res.update(status="followed", title=r["title"])
+    return results, new_rows, new_sugg
+
+def cmd_follows(path):
+    docs = (jload(path, None) or {}).get("follows")
+    if docs is None: raise SystemExit(f"follows: no `follows` list in {path} (RUNBOOK step 2)")
+    if not docs: jsave(P("follows.json"), []); print("sources follows: none requested"); return
+    cs = _cs(); rows = {r["source_id"]: r for r in load_sources(cs)}; sugg = {s["origin_key"]: s for s in load_suggestions(cs)}
+    results, new_rows, new_sugg = apply_follows(docs, rows, sugg, {r["story_id"]: r for r in jl_read(P("stories.jsonl"))})
+    if new_rows: save_sources(new_rows, cs)
+    if new_sugg: save_suggestions(new_sugg, cs)
+    jsave(P("follows.json"), results)
+    write_local(sources=sorted(rows.values(), key=lambda r: r["source_id"]), suggestions=sorted(sugg.values(), key=lambda s: s["origin_key"]))
+    print(f"sources follows: {len(new_rows)} feeds changed in our fetcher, {len(results)} requests on the page")
+    for r in new_rows:
+        if r["status"] == "unsubscribed": print(f"  undone: {r['title']}"); continue
+        print(f"  followed: {r['title']} ({r['tier']}, {r['status']}) {r['feed_url']}  [{r['source_id']}]" + ("" if r.get("checked_at") else "  " + r["note"]))
+    for x in results:
+        if x["status"] == "failed": print(f"  failed: {x['origin_key']}: {x['note']}")
+
+def cmd_unfollow(sid):
+    cs = _cs(); r = next((x for x in load_sources(cs) if x["source_id"] == sid), None)
+    if not r or r.get("channel") != "self" or r["kind"] != "rss": raise SystemExit(f"unfollow: {sid} is not a feed that only our fetcher follows")
+    r["status"] = "unsubscribed"; r["removed_at"] = TODAY; save_sources([r], cs)
+    # stamp the suggestion too, so the Follow click still on the page doesn't bring the feed back
+    done = [s for s in load_suggestions(cs) if s["origin_key"] == r.get("origin_key") or norm_feed(s.get("feed_url")) == norm_feed(r["feed_url"])]
+    for s in done: s.update(status="dismissed", note=f"unfollowed {TODAY}", checked_at=now_iso())
+    if done: save_suggestions(done, cs)
+    print(f"unfollowed {r['title']}")
 
 if __name__ == "__main__":
     c, a = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
@@ -698,6 +810,8 @@ if __name__ == "__main__":
     elif c == "add": cmd_add(a)
     elif c == "add-newsletter": cmd_add_newsletter(a)
     elif c == "dismiss" and a: cmd_dismiss(a[0])
+    elif c == "follows" and a: cmd_follows(a[0])
+    elif c == "unfollow" and a: cmd_unfollow(a[0])
     elif c == "confirm": cmd_confirm()
     elif c == "parse-check": cmd_parse_check(a)
     else: print(__doc__)

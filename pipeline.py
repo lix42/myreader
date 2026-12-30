@@ -667,6 +667,7 @@ def cmd_finalize():
               "muted": mutedl[:20], "stats": {"candidates": len(cands), "stories_scored": len(scored) + len(mutedl),
                                               "tail": len(tail), "tail_total": tail_total},
               "tail": tail,
+              "follows": jload(P("follows.json"), []),  # what became of the page's Follow clicks (0024)
               "source_suggestions": [{k: x.get(k) for k in ("origin_key", "kind", "title", "feed_url", "site_url", "first_suggested")}
                                      | {"liked": x.get("liked", [])[:3]} for x in open_sugg[:8]]}
     jsave(os.path.join(run, "digest.json"), digest); jsave(P("story_state.json"), ss)

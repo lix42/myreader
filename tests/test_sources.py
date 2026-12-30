@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
@@ -227,3 +228,141 @@ def test_first_issues_skips_confirmations_and_checked_senders():
         {"source_id": "s_unknown", "item_id": "i_5", "title": "not registered yet"},
     ]
     assert [(r["source_id"], it["item_id"]) for r, it in so.first_issues(rows, items)] == [("s_a", "i_2")]
+
+
+# ---------- Follow clicks on the page (0024) ----------
+FEED = "https://zed.dev/blog.rss"
+
+
+def _sugg(**kw):
+    return {"zed.dev": dict({"origin_key": "zed.dev", "kind": "rss", "status": "proposed", "feed_url": FEED, "site_url": "https://zed.dev/blog",
+                             "title": "Zed", "story_ids": ["a"], "checked_at": "2026-11-20T00:00:00+00:00"}, **kw)}
+
+
+def _click(at="2026-11-30T10:00:00.000Z", **kw):
+    return [{"id": "zed_2edev", "data": dict({"origin_key": "zed.dev", "follow": True, "updatedAt": at}, **kw)}]
+
+
+def _valid(url):
+    return {"ok": True, "feed_url": url, "title": "Zed Blog", "site_url": "https://zed.dev/blog", "cadence_days": 4.0,
+            "entries_90d": 9, "last_item_at": "2026-11-29T00:00:00+00:00"}
+
+
+def _never(url):
+    raise AssertionError("must not fetch " + url)
+
+
+def test_follow_click_registers_a_self_feed_once(now, src_cfg):
+    rows: dict[str, Any] = {}
+    sugg = _sugg()
+    res, new, changed = so.apply_follows(_click(feed_url="https://evil.example/feed"), rows, sugg, {"a": {"features": {"area": "frontend"}}}, _valid)
+    r = new[0]
+    assert (r["kind"], r["channel"], r["feed_url"], r["tier"], r["status"]) == ("rss", "self", FEED, "t1_frontend", "active")
+    assert all(r.get(c) for c in ("title", "publisher", "origin_key", "added_at", "added_via"))
+    assert rows[r["source_id"]] is r and changed[0]["status"] == "accepted" and res[0]["status"] == "followed"
+    # the doc stays on the page: the next run changes nothing
+    res, new, changed = so.apply_follows(_click(), rows, sugg, {}, _never)
+    assert res[0]["status"] == "followed" and not new and not changed
+
+
+def test_follow_undone_or_without_a_feed(now, src_cfg):
+    assert so.apply_follows(_click(follow=False), {}, _sugg(), {}, _never) == ([], [], [])
+    res, new, _ = so.apply_follows(_click(), {}, _sugg(feed_url=None), {}, _never)
+    assert res[0]["status"] == "failed" and not new
+
+
+def test_follow_dropped_source_stays_dropped_until_a_newer_click(now, src_cfg):
+    rows: dict[str, Any] = {"s_1": {"source_id": "s_1", "kind": "rss", "channel": "self", "title": "Zed", "feed_url": FEED, "status": "unsubscribed",
+                    "added_at": "2026-11-01", "added_via": "suggestion", "removed_at": "2026-11-28"}}
+    sugg = _sugg(status="accepted", checked_at="2026-11-30T12:00:00+00:00")
+    res, new, _ = so.apply_follows(_click(), rows, sugg, {}, _never)
+    assert res[0]["status"] == "dropped" and not new
+    res, new, _ = so.apply_follows(_click("2026-12-01T09:00:00.000Z"), rows, sugg, {}, _valid)
+    assert res[0]["status"] == "followed" and len(rows) == 1  # the old row is reused
+    assert new[0]["source_id"] == "s_1" and new[0]["status"] == "active" and new[0]["removed_at"] is None
+
+
+def test_follow_links_an_already_followed_feed_and_survives_an_unreadable_one(now, src_cfg):
+    rows: dict[str, Any] = {"s_1": {"source_id": "s_1", "kind": "rss", "channel": "feedbin", "title": "Zed", "feed_url": FEED + "/", "status": "active"}}
+    res, new, changed = so.apply_follows(_click(), rows, _sugg(), {}, _never)
+    assert res[0]["status"] == "followed" and not new and changed[0]["status"] == "accepted"
+    rows["s_1"].update(feed_url="https://zed.dev/moved.rss", feedbin_feed_id=7)  # the suggestion redirects to a followed feed
+    _, new, _ = so.apply_follows(_click(), rows, _sugg(), {}, lambda u: _valid("https://zed.dev/moved.rss"))
+    assert not new and rows["s_1"]["channel"] == "feedbin" and rows["s_1"]["feedbin_feed_id"] == 7
+    _, new, _ = so.apply_follows(_click(), {}, _sugg(), {}, lambda u: {"ok": False, "feed_url": u, "error": "HTTPError: 403"})
+    assert new[0]["status"] == "unchecked" and new[0]["feed_url"] == FEED and new[0]["tier"] == "t2_eng_ai" and "403" in new[0]["note"]
+
+
+def test_refresh_self_feeds(now):
+    rows: dict[str, Any] = {"s": {"source_id": "s", "kind": "rss", "channel": "self", "last_entry_at": "2026-10-01T00:00:00+00:00", "cadence_days": 30.0},
+            "f": {"source_id": "f", "kind": "rss", "channel": "feedbin", "last_entry_at": None}}
+    states = [{"source_id": i, "last_entry_at": "2026-11-28T00:00:00Z"} for i in ("s", "f")]
+    so.refresh_self_feeds(rows, states, [])
+    assert rows["s"]["last_entry_at"].startswith("2026-11-28") and rows["s"]["cadence_days"] == 30.0  # too few items: kept
+    assert rows["f"]["last_entry_at"] is None
+    so.refresh_self_feeds(rows, states, [{"source_id": "s", "published": f"2026-11-{d}T00:00:00Z"} for d in (24, 26, 28)])
+    assert rows["s"]["cadence_days"] == 2.0
+
+
+def test_follow_undone_after_the_run_applied_it(now, src_cfg):
+    rows: dict[str, Any] = {}
+    sugg = _sugg()
+    so.apply_follows(_click(), rows, sugg, {}, _valid)
+    sugg["zed.dev"]["checked_at"] = "2026-11-30T12:00:00+00:00"
+    _, new, _ = so.apply_follows(_click(follow=False), rows, sugg, {}, _never)  # older than the decision
+    assert not new
+    res, new, changed = so.apply_follows(_click("2026-11-30T13:00:00Z", follow=False), rows, sugg, {}, _never)
+    assert not res and new[0]["status"] == "unsubscribed" and changed[0]["status"] == "proposed"
+    # a feed that Feedbin has is never touched
+    rows["s_1"] = {"source_id": "s_1", "kind": "rss", "channel": "feedbin", "title": "Zed", "feed_url": FEED, "status": "active"}
+    sugg = _sugg(status="accepted")
+    assert so.apply_follows(_click(follow=False), rows, sugg, {}, _never) == ([], [], [])
+
+
+def test_click_newer_than_the_acceptance_is_not_replayed(now, src_cfg):
+    rows: dict[str, Any] = {"s_1": {"source_id": "s_1", "kind": "rss", "channel": "self", "title": "Zed", "feed_url": FEED, "status": "active"}}
+    sugg = _sugg(status="accepted")
+    _, _, changed = so.apply_follows(_click(), rows, sugg, {}, _never)
+    assert changed  # the newer click is recorded as handled
+    rows["s_1"]["status"] = "unsubscribed"
+    res, new, _ = so.apply_follows(_click(), rows, sugg, {}, _never)
+    assert res[0]["status"] == "dropped" and not new
+
+
+class FakeStore:
+    """The two registry tables in memory, for the commands."""
+    def __init__(self, sources, suggestions):
+        self.t: dict[str, dict[str, Any]] = {"sources": {r["source_id"]: r for r in sources},
+                                             "source_suggestions": {s["origin_key"]: dict(s, story_ids="[]") for s in suggestions}}
+
+    def select_all(self, table, cols, order):
+        return [{c: r.get(c) for c in cols} for r in self.t[table].values()]
+
+    def insert_rows(self, table, cols, rows, keys):
+        for r in rows: self.t[table][r[cols.index(keys[0])]] = dict(zip(cols, r))
+
+
+@pytest.mark.parametrize("drop", [lambda: so.cmd_unfollow("s_1"), lambda: so.cmd_dismiss("zed.dev")])
+def test_old_click_does_not_undo_unfollow_or_dismiss(now, src_cfg, monkeypatch, drop):
+    row = {"source_id": "s_1", "kind": "rss", "channel": "self", "title": "Zed", "feed_url": FEED, "origin_key": "zed.dev", "status": "active"}
+    cs = FakeStore([row], _sugg().values())
+    monkeypatch.setattr(so, "_cs", lambda: cs)
+    drop()
+    rows = {r["source_id"]: dict(r, status="unsubscribed") for r in so.load_sources()}
+    res, new, _ = so.apply_follows(_click(), rows, {s["origin_key"]: s for s in so.load_suggestions()}, {}, _never)
+    assert res[0]["status"] == "dropped" and not new
+
+
+def test_unfollow_refuses_feedbin_sources(monkeypatch):
+    cs = FakeStore([{"source_id": "s_1", "kind": "rss", "channel": "feedbin", "title": "Zed", "feed_url": FEED, "status": "active"}], [])
+    monkeypatch.setattr(so, "_cs", lambda: cs)
+    with pytest.raises(SystemExit): so.cmd_unfollow("s_1")
+    assert cs.t["sources"]["s_1"]["status"] == "active"
+
+
+def test_rows_by_feed_links_self_rows_but_prefers_feedbin():
+    own = {"source_id": "a", "kind": "rss", "channel": "self", "feed_url": FEED}
+    fb = {"source_id": "b", "kind": "rss", "channel": "feedbin", "feed_url": FEED + "/"}
+    mail = {"source_id": "c", "kind": "newsletter", "channel": "self", "feed_url": "mailto:x@y.z"}
+    assert list(so.rows_by_feed([own, mail]).values()) == [own]
+    assert list(so.rows_by_feed([fb, own]).values()) == [fb]
