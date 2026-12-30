@@ -90,6 +90,11 @@ def test_tier_of_prefers_config_then_registry(registry, monkeypatch):
     assert pl.tier_of("Unlisted") == "t3_keyword_gated"
 
 
+def test_tier_of_uses_the_highest_of_two_tiers(registry, monkeypatch):
+    for t in ("t2_eng_ai", "t3_keyword_gated", "ignore"): monkeypatch.setitem(pl.TIERS, t, ["Twice Listed"])
+    assert pl.tier_of("Twice Listed") == "t2_eng_ai"
+
+
 def test_origin_info_statuses(registry, src_cfg):
     registry["origins"].update({"a.com": ["active", "dead"], "b.com": ["pending"], "c.com": ["dead"]})
     sugg = {"d.com": {"status": "proposed", "feed_url": "https://d.com/feed"}}

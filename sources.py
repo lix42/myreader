@@ -7,12 +7,13 @@ data/sources.json and data/source_suggestions.json are local copies that extract
                        activity check (Feedbin per-feed entries) for sources not checked for a week. After `fetch`.
   suggest              liked/opened stories whose origin no source covers -> feed discovery -> source_suggestions.
                        After `extract` and `sync-votes`. Never subscribes.
-  status [LIST]        registry summary. LIST: active|slow|dormant|dead|unchecked|pending|unsubscribed|dupes|suggestions|prune
+  status [LIST]        registry summary. LIST: active|slow|dormant|dead|unchecked|merged|pending|unsubscribed|dupes|suggestions|prune
   lookup URL           read-only: is this site/post/feed tracked? If not, the feeds found for it, validated
   add FEED_URL --tier T [--note TEXT] [--force]
                        subscribe in Feedbin and register it (`--force`: our own fetch of the feed failed)
   add-newsletter TITLE SIGNUP_URL --tier T [--note TEXT]
-                       register a newsletter as pending; `sync` links it when its first email reaches Feedbin
+                       register a newsletter as pending; `sync` links it when its first email reaches Feedbin or our
+                       own newsletter address (0016)
   dismiss ORIGIN_KEY   stop suggesting an origin
   follows FEEDBACK     apply the Follow clicks on the page's "Sources to consider" (0024): register each feed for our own
                        fetcher (channel `self`). Never subscribes in Feedbin. After `sync-votes`, before `extract`.
@@ -50,6 +51,7 @@ NEWSLETTER_URL = re.compile(r"^https?://[^/?]+/?\?[0-9a-f]{40}$")  # Feedbin's p
 FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/feed+json", "application/rdf+xml")
 COMMON_PATHS = ("/feed", "/rss.xml", "/atom.xml", "/feed.xml", "/index.xml", "/rss")
 MAX_BYTES = 4_000_000
+SAME_ISSUE = timedelta(hours=12)  # newsletter emails closer than this are copies of one issue
 
 class Source(TypedDict, total=False):
     """A row of the D1 `sources` table (SRC_COLS). A new row starts without the columns it has no value for."""
@@ -125,13 +127,20 @@ def _cs() -> ModuleType:
     import cloudstore; return cloudstore
 
 # ---------- activity -> status ----------
-def activity(dates: Iterable[str | None]) -> tuple[str | None, float | None, int]:
-    """Published times of a feed's newest entries -> (last_entry_at, cadence_days, entries_90d)."""
+def activity(dates: Iterable[str | None], kind: str = "rss") -> tuple[str | None, float | None, int]:
+    """Published times of a feed's newest entries -> (last_entry_at, cadence_days, entries_90d). Newsletter emails within
+    12 hours of each other are one issue (0025): two addresses, or a resend, deliver it more than once. A cadence that
+    rounds to 0 (a batch with one timestamp) says nothing about how often the feed posts, so it is None."""
     ds = sorted((d for d in (to_dt(x) for x in dates) if d and d <= NOW + timedelta(days=1)), reverse=True)
     if not ds: return None, None, 0
+    if kind == "newsletter":
+        issues = [ds[0]]
+        for d in ds[1:]:
+            if issues[-1] - d > SAME_ISSUE: issues.append(d)
+        ds = issues
     year = [d for d in ds if (NOW - d).days <= 365]
     gaps = [(a - b).total_seconds() / 86400 for a, b in zip(year, year[1:])]
-    cad = round(statistics.median(gaps), 2) if len(gaps) >= 2 else None
+    cad = (round(statistics.median(gaps), 2) or None) if len(gaps) >= 2 else None
     return ds[0].isoformat(timespec="seconds"), cad, sum(1 for d in ds if (NOW - d).days <= 90)
 def status_of(last_entry_at: str | None, current: str | None) -> str:
     if current in ("pending", "unsubscribed"): return current
@@ -139,6 +148,22 @@ def status_of(last_entry_at: str | None, current: str | None) -> str:
     if age is None: return current if current == "dead" else "unchecked"
     lim = SRC.get("status_days", {"active": 45, "slow": 180, "dormant": 730})
     return "active" if age <= lim["active"] else "slow" if age <= lim["slow"] else "dormant" if age <= lim["dormant"] else "dead"
+
+def mark_merged(rows: Iterable[Source]) -> None:
+    """One live row per newsletter (0025). The same newsletter often has several rows: one per sender address (Substack
+    sections, an author's sites) or per channel (Feedbin and our own address). Among live rows with the same title the
+    most active, then oldest, keeps its status; the others become `merged`. Their entries are still collected with their
+    own tier. Runs after status_of, which gives merged rows their real status back, so a row whose keeper went quiet or
+    was unsubscribed returns by itself."""
+    rank = ("active", "slow", "unchecked"); groups: dict[str, list[Source]] = {}
+    hosts = {_title_key(h.split(".")[0]) for h in SRC.get("mail_hosts", [])}
+    for r in rows:
+        k = _title_key(r.get("title"))
+        # mail from the platform itself ("Substack") is several unrelated lists under one name
+        if r["kind"] == "newsletter" and r["status"] in rank and k and k not in hosts: groups.setdefault(k, []).append(r)
+    for rs in groups.values():
+        rs.sort(key=lambda r: (rank.index(r["status"]), r.get("added_at") or "", r["source_id"]))
+        for r in rs[1:]: r["status"] = "merged"
 
 # ---------- fetching and parsing feeds (GET only) ----------
 def http_get(url: str, timeout: float = 12) -> tuple[str, str, bytes]:
@@ -303,10 +328,26 @@ def describe_sub(s: Row) -> Source:
             "publisher": pl.publisher_of(s.get("title")), "channel": "feedbin",
             "feedbin_subscription_id": s["id"], "feedbin_feed_id": s["feed_id"]}
 
+def _taken_note(source_id: str) -> str: return f"received by email as {source_id}"
+def take_over_pending(r: Source, meta: Row, rows: dict[str, Source]) -> Source | None:
+    """A newsletter Li asked for (`add-newsletter`, status pending) whose email just arrived from the new sender row `r`:
+    `r` takes over what Li gave it, and the pending row is closed with a note naming `r`, so it is listed once. A name
+    match wins over a domain match, for hosts that send several newsletters. Returns the pending row or None."""
+    pending = [p for p in rows.values() if p.get("status") == "pending"]
+    p = confirm_match({"name": meta.get("name")}, pending) or confirm_match(meta, pending)
+    if not p: return None
+    for c in ("title", "publisher", "tier", "origin_key", "site_url", "added_via"):
+        if p.get(c): r[c] = p[c]
+    r["note"] = " ".join(x for x in (p.get("note"), r.get("note")) if x)
+    p["note"] = " ".join(x for x in (p.get("note"), _taken_note(r["source_id"])) if x)
+    p["status"] = "unsubscribed"; p["removed_at"] = TODAY
+    return p
+
 def merge_self_newsletters(rows: dict[str, Source], states: Iterable[Row]) -> list[str]:
     """Newsletters the fetcher received by email (0016) -> registry rows, channel `self`. `states` are its fetch_state
     rows of kind newsletter (source_id, meta, last_entry_at). The Worker picks the source_id; this only registers
-    and refreshes them, so the Worker never writes `sources`. Returns the titles of new rows."""
+    and refreshes them, so the Worker never writes `sources`. A new sender takes over the pending row Li asked for.
+    Returns the titles of new rows."""
     added = []
     for st in states:
         meta = json.loads(st.get("meta") or "{}")
@@ -318,7 +359,8 @@ def merge_self_newsletters(rows: dict[str, Source], states: Iterable[Row]) -> li
             r = {"source_id": st["source_id"], "kind": "newsletter", "channel": "self", "status": "unchecked",
                  "added_at": now_iso(), "added_via": "self", "title": title, "publisher": pl.publisher_of(title),
                  "note": "received by email (0016)"}
-            rows[r["source_id"]] = r; added.append(title)
+            take_over_pending(r, meta, rows)
+            rows[r["source_id"]] = r; added.append(r["title"] or title)
         r["feed_url"] = "mailto:" + sender
         if not r.get("title"): r["title"] = title
         tier = tier_from_config(r["title"])
@@ -362,7 +404,7 @@ def confirm_match(meta: Row, rows: Iterable[Source]) -> Source | None:
     shared = is_mail_host(dom) or not dom
     for r in rows:
         if r.get("kind") != "newsletter" or r.get("channel") == "self": continue
-        if r.get("status") not in ("pending", "active", "slow", "dormant", "unchecked"): continue
+        if r.get("status") not in ("pending", "active", "slow", "dormant", "unchecked", "merged"): continue
         rk = _title_key(r.get("title"))
         if name and rk and min(len(name), len(rk)) >= 5 and (name in rk or rk in name): return r
         hosts = {urllib.parse.urlsplit(r.get("feed_url") or "").netloc.lower().removeprefix("www."),
@@ -371,6 +413,12 @@ def confirm_match(meta: Row, rows: Iterable[Source]) -> Source | None:
             if lid and (lid == h or lid.endswith("." + h)): return r
             if not shared and not is_mail_host(h) and (dom == h or dom.endswith("." + h)): return r
     return None
+
+def confirm_source(source_id: str, meta: Row, rows: Iterable[Source]) -> Source | None:
+    """The registry newsletter that allows clicking this sender's confirmation. `sync` runs first and may already have
+    closed the pending row Li asked for in favour of this sender (take_over_pending); that request still counts."""
+    note = _taken_note(source_id)
+    return next((r for r in rows if note in (r.get("note") or "")), None) or confirm_match(meta, rows)
 
 def confirm_link(body: str | None) -> str | None:
     """The one link in a sign-up confirmation that confirms it, or None. Never an unsubscribe, preference or account
@@ -399,7 +447,7 @@ def cmd_confirm() -> None:
         me = rows.get(st["source_id"])
         if not c.get("item_id") or not me or c["item_id"] in (me.get("note") or ""): continue
         label = f"{meta.get('name') or meta.get('sender')}: {c.get('subject')}"
-        match = confirm_match(meta, rows.values())
+        match = confirm_source(st["source_id"], meta, rows.values())
         if not match:
             waiting.append(label + " (sender not followed; Li confirms it by hand if wanted)"); continue
         body = cs.r2_get(f"mail/{(c.get('at') or '')[:10]}/{c['item_id']}.html", bucket="mail")
@@ -520,7 +568,7 @@ def cmd_sync() -> None:
     with ThreadPoolExecutor(8) as ex:
         for r, dates in ex.map(check, due):
             if dates is None: continue
-            last, cad, n90 = activity(dates)
+            last, cad, n90 = activity(dates, r["kind"])
             if last and (not r.get("last_entry_at") or to_dt(last) > to_dt(r["last_entry_at"])): r["last_entry_at"] = last
             r["cadence_days"], r["entries_90d"], r["checked_at"] = cad, n90, now_iso()
             if not dates: r["status"] = "dead"
@@ -534,6 +582,7 @@ def cmd_sync() -> None:
                                 cs.query(f"SELECT x.source_id, x.published FROM fetched_items x {own} AND x.published IS NOT NULL"))
         except SystemExit as e: print("  self-followed feeds not refreshed:", e)
     for r in rows.values(): r["status"] = status_of(r.get("last_entry_at"), r["status"]) if r["status"] != "dead" or r.get("last_entry_at") else "dead"
+    mark_merged(rows.values())
     changed = [r for i, r in rows.items() if before.get(i) != r]
     save_sources(changed, cs)
     allrows = sorted(rows.values(), key=lambda r: r["source_id"]); write_local(sources=allrows)
@@ -549,7 +598,7 @@ def cmd_sync() -> None:
 def summary_line(rows: Iterable[Source]) -> str:
     c: dict[str, int] = {}
     for r in rows: c[r["status"]] = c.get(r["status"], 0) + 1
-    return "status: " + ", ".join(f"{k} {c[k]}" for k in ("active", "slow", "dormant", "dead", "unchecked", "pending", "unsubscribed") if c.get(k))
+    return "status: " + ", ".join(f"{k} {c[k]}" for k in ("active", "slow", "dormant", "dead", "unchecked", "merged", "pending", "unsubscribed") if c.get(k))
 
 # ---------- suggestions from feedback ----------
 def cmd_suggest() -> None:
@@ -579,7 +628,7 @@ def cmd_suggest() -> None:
     sugg = {s["origin_key"]: s for s in load_suggestions(cs)}; before = {k: json.dumps(v, sort_keys=True) for k, v in sugg.items()}
     minsig = SRC.get("suggest_min_signal", 2); retry = SRC.get("suggest_retry_days", 30); new, skipped = [], 0
     for k, a in sorted(sig.items(), key=lambda x: -x[1]["signal"]):
-        followed = [r for r in origins.get(k, []) if r["status"] in ("active", "slow", "unchecked", "pending")]
+        followed = [r for r in origins.get(k, []) if r["status"] in ("active", "slow", "unchecked", "merged", "pending")]
         if followed or a["signal"] < minsig: continue
         s = sugg.get(k)
         if s:
@@ -625,14 +674,15 @@ def cmd_status(what: str = "") -> None:
     for r in rows:
         if r["status"] != "unsubscribed": by_kind.setdefault(r["kind"], {}).setdefault(r["status"], 0); by_kind[r["kind"]][r["status"]] += 1
     for k, c in sorted(by_kind.items()): print(f"  {k}: " + ", ".join(f"{s} {n}" for s, n in sorted(c.items())))
-    live = [r for r in rows if r["status"] in ("active", "slow") and r.get("cadence_days")]
+    live = [r for r in rows if r["status"] in ("active", "slow", "merged") and r.get("cadence_days")]
     if live:
-        per_week = sum(min(7 / max(r["cadence_days"], 0.1), 50) for r in live if r["status"] == "active")
+        per_week = sum(min(7 / max(r["cadence_days"], 0.1), 50) for r in live if r["status"] != "slow")
         print(f"  active feeds post about {per_week:.0f} entries/week in total")
     if what == "prune":
         # Candidates to unsubscribe, for Li to review (0013). Read-only: unsubscribing is not built and needs Li's go-ahead.
         ign = set(pl.TIERS.get("ignore", []))
-        subs = [r for r in rows if r["status"] != "unsubscribed"]; groups: dict[tuple[str, str | None], list[Source]] = {}
+        # `merged` rows are left out: they carry other issues of a newsletter we want (0025)
+        subs = [r for r in rows if r["status"] not in ("unsubscribed", "merged")]; groups: dict[tuple[str, str | None], list[Source]] = {}
         # same title AND same origin: generic titles ("Blog", "News") on different sites are not duplicates
         for r in subs: groups.setdefault((_title_key(r["title"]), r.get("origin_key")), []).append(r)
         why: dict[Any, str] = {}

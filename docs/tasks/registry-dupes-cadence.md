@@ -1,8 +1,9 @@
 ---
 title: Fix registry duplicates and zero cadence
-status: todo
+status: done
 deps: []
 summary: Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
+done: "2026-12-30 #31"
 ---
 # Fix registry duplicates and zero cadence
 

@@ -4,10 +4,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## dedupe-tier-lists
 
-**Status:** not started
-**Updated:** 2026-12-04
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-04: filed. Goal: AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json
+- 2026-12-30: Li decided: the highest tier wins, other entries are ignored. `tier_of` already did that, so AWS Architecture Blog stays t2_eng_ai; dropped its t3 entry (the only duplicate). Tests: no feed in two tiers, and the highest wins.
 
 ## type-signatures
 
@@ -34,10 +35,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## registry-dupes-cadence
 
-**Status:** not started
-**Updated:** 2026-12-08
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
+- 2026-12-30: New status `merged` (0025): sync keeps one live row per newsletter title and marks the others; entries are still collected. Cadence counts newsletter emails within 12 h as one issue, and is never 0. Checked read-only against the live registry: 12 rows merge across 9 newsletters, and no live newsletter has a cadence under a day. Rows change at the next sync, cadences within a week of it.
 
 ## fetcher-broken-feeds
 
@@ -48,10 +50,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## ajaxian-feed-hijacked
 
-**Status:** not started
-**Updated:** 2026-12-08
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
+- 2026-12-30: Li OK'd retiring it. It has been in tiers.json `ignore` since phase 0, so the digest never read it, but the Worker still polled it hourly. The Worker now skips every feed with tier `ignore`, and `selffetch.py status` leaves them out. Not unsubscribed in Feedbin (hard rule).
 
 ## cron-app
 
@@ -80,10 +83,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## link-pending-self-newsletters
 
-**Status:** not started
-**Updated:** 2026-12-10
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-10: filed. Goal: add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters
+- 2026-12-30: Done. merge_self_newsletters: a new sender row takes over the pending row confirm_match pairs with it (name first, then domain or List-Id), keeping its title, tier, site and origin; the pending row is closed as unsubscribed with a note naming the sender row. confirm runs after sync, so confirm_source still counts the closed row as Li's request. While Feedbin gets a forwarded copy, sync may link the pending row to Feedbin first (0016 amendment).
 
 ## haiku-article-summaries
 

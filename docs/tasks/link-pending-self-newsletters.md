@@ -1,9 +1,10 @@
 ---
 title: Link pending newsletters to their email sender
-status: todo
+status: done
 deps: []
 priority: low
 summary: add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters
+done: 2026-12-30
 ---
 # Link pending newsletters to their email sender
 
