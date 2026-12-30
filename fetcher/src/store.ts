@@ -59,7 +59,8 @@ export interface ItemRow {
 
 const qs = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
-/** Sources due now: never fetched, past next_fetch_at, or whose registry feed URL changed. Never-fetched first. */
+/** Sources due now: never fetched, past next_fetch_at, or whose registry feed URL changed. Never-fetched first.
+ *  Feeds with tier `ignore` are skipped: the digest drops everything they post (0002). */
 export async function dueSources(db: D1Database, now: string, cfg: FetcherConfig, limit: number): Promise<DueSource[]> {
   const sql = `
     SELECT s.source_id, s.kind, s.title, s.feed_url, s.status, s.cadence_days,
@@ -67,6 +68,7 @@ export async function dueSources(db: D1Database, now: string, cfg: FetcherConfig
            f.last_ok_at, f.last_entry_at
     FROM sources s LEFT JOIN fetch_state f ON f.source_id = s.source_id
     WHERE s.kind IN (${qs(cfg.kinds.length)}) AND s.status IN (${qs(cfg.statuses.length)})
+      AND COALESCE(s.tier, '') <> 'ignore'
       AND (s.feed_url LIKE 'http://%' OR s.feed_url LIKE 'https://%')
       AND (f.source_id IS NULL OR f.next_fetch_at <= ? OR f.url <> s.feed_url)
     ORDER BY f.next_fetch_at IS NOT NULL, f.next_fetch_at, s.source_id

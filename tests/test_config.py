@@ -1,6 +1,7 @@
 """The JSON config files the pipeline and the fetcher Worker read at import or build time."""
 import json
 import os
+from collections import Counter
 
 import pytest
 
@@ -17,6 +18,12 @@ def test_tiers_shape():
     import pipeline as pl
     for t in pl.TIER_NAMES:
         assert all(isinstance(x, str) for x in pl.TIERS.get(t, [])), t
+
+
+def test_each_feed_is_in_one_tier():
+    import pipeline as pl
+    listed = [x for t in pl.TIER_NAMES for x in pl.TIERS.get(t, [])]
+    assert sorted(x for x, n in Counter(listed).items() if n > 1) == []
 
 
 def test_thresholds_present():
