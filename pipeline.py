@@ -54,7 +54,7 @@ def iso(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
 def sid(url): return hashlib.sha1(url.encode()).hexdigest()[:12]
 
 # ---------- tiers / publishers ----------
-TIER_NAMES = ("t1_frontend", "t2_eng_ai", "t3_keyword_gated", "ignore")
+TIER_NAMES = ("t1_frontend", "t2_eng_ai", "t3_keyword_gated", "ignore")   # highest first: a feed in two lists gets the highest
 def tier_of(title, feed_id=None):
     """tiers.json by feed title wins; else the registry tier (set by `sources.py add`, 0011); else keyword-gated."""
     for t in TIER_NAMES:

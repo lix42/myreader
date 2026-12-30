@@ -53,6 +53,20 @@ describe("runOnce", () => {
     expect(s.failed).toBe(2);
   });
 
+  it("does not poll ignored feeds, even ones it polled before", async () => {
+    addSource(db, "s_rss", "https://webkit.org/feed/", { tier: "t1_frontend" });
+    addSource(db, "s_hijacked", "https://hijacked.example/feed", { tier: "ignore" });
+    const xml = feed(fx("rss2.xml"));
+    const { f, calls } = fakeFetch({ "https://webkit.org/feed/": xml, "https://hijacked.example/feed": xml });
+    await runOnce({ db: db.asD1(), fetch: f, now: T0, cfg: CONFIG });
+    expect(calls.map((c) => c.url)).toEqual(["https://webkit.org/feed/"]);
+
+    db.db.prepare("UPDATE sources SET tier = 'ignore' WHERE source_id = 's_rss'").run();
+    const s = await runOnce({ db: db.asD1(), fetch: f, now: hours(48), cfg: CONFIG });
+    expect(s.due).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
   it("first fetch: stores recent items with their published time, skips old ones, marks undated as baseline", async () => {
     addSource(db, "s_webkit", "https://webkit.org/feed/");
     addSource(db, "s_josh", "https://example.dev/atom.xml");

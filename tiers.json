@@ -90,8 +90,7 @@
   "SitePoint",
   "LogRocket Blog",
   "Toptal Blog",
-  "Databricks",
-  "AWS Architecture Blog"
+  "Databricks"
  ],
  "ignore": [
   "Tech Interview",
@@ -124,5 +123,5 @@
   "vite",
   "next.js"
  ],
- "_note": "Feeds not listed in any tier are treated as t3_keyword_gated. HN/Lobsters items are added by the pipeline as channel sources."
+ "_note": "Feeds not listed in any tier are treated as t3_keyword_gated. List a feed once (CI checks); if it is in two tiers, the highest wins. The fetcher does not poll ignored feeds. HN/Lobsters items are added by the pipeline as channel sources."
 }

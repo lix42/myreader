@@ -1,6 +1,6 @@
 ---
 title: Retire the hijacked Ajaxian feed
-status: todo
+status: done
 deps: []
 summary: The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
 ---

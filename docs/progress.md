@@ -4,10 +4,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## dedupe-tier-lists
 
-**Status:** not started
-**Updated:** 2026-12-04
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-04: filed. Goal: AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json
+- 2026-12-30: Li decided: the highest tier wins, other entries are ignored. `tier_of` already did that, so AWS Architecture Blog stays t2_eng_ai; dropped its t3 entry (the only duplicate). Tests: no feed in two tiers, and the highest wins.
 
 ## type-signatures
 
@@ -47,10 +48,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## ajaxian-feed-hijacked
 
-**Status:** not started
-**Updated:** 2026-12-08
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: The 'Front Page – Ajaxian' feed URL now serves an unrelated enterprise IT news site (~10 posts a day); mark it dead or tier it ignore, with Li's OK
+- 2026-12-30: Li OK'd retiring it. It has been in tiers.json `ignore` since phase 0, so the digest never read it, but the Worker still polled it hourly. The Worker now skips every feed with tier `ignore`, and `selffetch.py status` leaves them out. Not unsubscribed in Feedbin (hard rule).
 
 ## cron-app
 

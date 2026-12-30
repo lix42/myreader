@@ -1,6 +1,6 @@
 ---
 title: Resolve feeds listed in two tiers
-status: todo
+status: done
 deps: []
 summary: AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json
 ---
