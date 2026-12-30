@@ -86,7 +86,7 @@ def test_merged_row_takes_over_when_the_kept_one_goes(now, src_cfg):
 def test_merged_origin_counts_as_followed(monkeypatch):
     import pipeline as pl
     monkeypatch.setattr(pl, "_REG", {"tiers": {}, "origins": {"epicweb.dev": ["merged"]}})
-    assert pl.origin_info("https://epicweb.dev/post", {})["status"] == "followed"
+    assert (pl.origin_info("https://epicweb.dev/post", {}) or {}).get("status") == "followed"
 
 
 @pytest.mark.parametrize("age, current, want", [
@@ -124,26 +124,26 @@ JSONFEED = b"""{"version": "https://jsonfeed.org/version/1.1", "title": "JSON Bl
 
 def test_parse_feed_rss():
     f = so.parse_feed(RSS)
-    assert (f["format"], f["title"], f["site_url"]) == ("rss", "Blog", "https://b.example/")  # skips empty atom:link
+    assert f and (f["format"], f["title"], f["site_url"]) == ("rss", "Blog", "https://b.example/")  # skips empty atom:link
     assert f["items"] == [{"title": "One", "url": "https://b.example/1", "published": "Tue, 01 Dec 2026 12:00:00 GMT"},
                           {"title": "Two", "url": "https://b.example/2", "published": None}]
 
 
 def test_parse_feed_rdf():
     f = so.parse_feed(RDF)
-    assert f["format"] == "rss" and f["title"] == "RDF Blog"
+    assert f and f["format"] == "rss" and f["title"] == "RDF Blog"
     assert f["items"] == [{"title": "A", "url": "https://r.example/a", "published": "2026-12-01T00:00:00Z"}]
 
 
 def test_parse_feed_atom():
     f = so.parse_feed(ATOM)
-    assert (f["format"], f["title"], f["site_url"]) == ("atom", "Atom Blog", "https://a.example/")
+    assert f and (f["format"], f["title"], f["site_url"]) == ("atom", "Atom Blog", "https://a.example/")
     assert f["items"] == [{"title": "E1", "url": "https://a.example/e1", "published": "2026-11-30T00:00:00Z"}]
 
 
 def test_parse_feed_json():
     f = so.parse_feed(JSONFEED)
-    assert (f["format"], f["title"], f["site_url"]) == ("json", "JSON Blog", "https://j.example/")
+    assert f and (f["format"], f["title"], f["site_url"]) == ("json", "JSON Blog", "https://j.example/")
     assert f["items"][0]["url"] == "https://j.example/1"
 
 
@@ -165,7 +165,7 @@ def test_platform_feed(src_cfg, url, want):
 
 
 def test_tracked_matches(src_cfg):
-    rows = [
+    rows: list[so.Source] = [
         {"source_id": "s_1", "title": "Blog", "kind": "rss", "status": "active", "feed_url": "https://www.b.example/feed/",
          "origin_key": "b.example"},
         {"source_id": "s_2", "title": "Other", "kind": "rss", "status": "active", "feed_url": "https://o.example/rss",
@@ -196,7 +196,7 @@ def test_merge_self_newsletters_registers_and_refreshes():
     sid = "s_" + hashlib.sha1(("mailto:" + sender).encode()).hexdigest()[:10]  # the Worker's newsletterSourceId
     st = {"source_id": sid, "last_entry_at": "2026-12-03T16:30:00Z",
           "meta": json.dumps({"sender": sender, "name": "JavaScript Weekly", "from": "jsw@peterc.org"})}
-    rows: dict[str, dict] = {}
+    rows: dict[str, so.Source] = {}
     assert so.merge_self_newsletters(rows, [st, {"source_id": "s_x", "meta": None}]) == ["JavaScript Weekly"]
     r = rows[sid]
     assert r["kind"] == "newsletter" and r["channel"] == "self" and r["added_via"] == "self"
@@ -249,7 +249,7 @@ def test_pending_take_over_prefers_the_name_and_ignores_strangers(src_cfg):
     assert rows["s_mb"]["title"] == "Beta Letter"
 
 
-FEEDBIN_ROWS = [
+FEEDBIN_ROWS: list[so.Source] = [
     {"kind": "newsletter", "channel": "feedbin", "status": "active", "title": "Node Weekly",
      "feed_url": "http://cooperpress.com?" + "a" * 40, "origin_key": None},
     {"kind": "newsletter", "channel": "feedbin", "status": "merged", "title": "Bytes",
@@ -299,7 +299,7 @@ def test_confirmed_page():
 
 
 def test_first_issues_skips_confirmations_and_checked_senders():
-    rows = {"s_a": {"source_id": "s_a", "title": "A", "note": None},
+    rows: dict[str, so.Source] = {"s_a": {"source_id": "s_a", "title": "A", "note": None},
             "s_b": {"source_id": "s_b", "title": "B", "note": "parse-checked 2026-12-10: ok"}}
     items = [
         {"source_id": "s_a", "item_id": "i_1", "title": "Confirm your newsletter subscriptions"},
@@ -371,7 +371,7 @@ def test_follow_links_an_already_followed_feed_and_survives_an_unreadable_one(no
     _, new, _ = so.apply_follows(_click(), rows, _sugg(), {}, lambda u: _valid("https://zed.dev/moved.rss"))
     assert not new and rows["s_1"]["channel"] == "feedbin" and rows["s_1"]["feedbin_feed_id"] == 7
     _, new, _ = so.apply_follows(_click(), {}, _sugg(), {}, lambda u: {"ok": False, "feed_url": u, "error": "HTTPError: 403"})
-    assert new[0]["status"] == "unchecked" and new[0]["feed_url"] == FEED and new[0]["tier"] == "t2_eng_ai" and "403" in new[0]["note"]
+    assert new[0]["status"] == "unchecked" and new[0]["feed_url"] == FEED and new[0]["tier"] == "t2_eng_ai" and "403" in (new[0]["note"] or "")
 
 
 def test_refresh_self_feeds(now):
@@ -429,7 +429,7 @@ def test_old_click_does_not_undo_unfollow_or_dismiss(now, src_cfg, monkeypatch, 
     cs = FakeStore([row], _sugg().values())
     monkeypatch.setattr(so, "_cs", lambda: cs)
     drop()
-    rows = {r["source_id"]: dict(r, status="unsubscribed") for r in so.load_sources()}
+    rows: dict[str, so.Source] = {r["source_id"]: {**r, "status": "unsubscribed"} for r in so.load_sources()}
     res, new, _ = so.apply_follows(_click(), rows, {s["origin_key"]: s for s in so.load_suggestions()}, {}, _never)
     assert res[0]["status"] == "dropped" and not new
 
@@ -442,8 +442,8 @@ def test_unfollow_refuses_feedbin_sources(monkeypatch):
 
 
 def test_rows_by_feed_links_self_rows_but_prefers_feedbin():
-    own = {"source_id": "a", "kind": "rss", "channel": "self", "feed_url": FEED}
-    fb = {"source_id": "b", "kind": "rss", "channel": "feedbin", "feed_url": FEED + "/"}
-    mail = {"source_id": "c", "kind": "newsletter", "channel": "self", "feed_url": "mailto:x@y.z"}
+    own: so.Source = {"source_id": "a", "kind": "rss", "channel": "self", "feed_url": FEED}
+    fb: so.Source = {"source_id": "b", "kind": "rss", "channel": "feedbin", "feed_url": FEED + "/"}
+    mail: so.Source = {"source_id": "c", "kind": "newsletter", "channel": "self", "feed_url": "mailto:x@y.z"}
     assert list(so.rows_by_feed([own, mail]).values()) == [own]
     assert list(so.rows_by_feed([fb, own]).values()) == [fb]

@@ -12,10 +12,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## type-signatures
 
-**Status:** not started
-**Updated:** 2026-12-04
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-04: filed. Goal: mypy only checks bodies today; add signatures module by module, then tighten the config
+- 2026-12-30: Every function in the 8 root modules has a signature and disallow_untyped_defs is on for them. TypedDicts: sources.Source, sources.Suggestion, pipeline.Story; other JSON/D1 records are pipeline.Row (dict[str, Any]). mypy found reader.py counting futures instead of story ids, so the read step always reported 0 summarized, 0 failed; fixed with a test. New root modules must be added to the mypy override in pyproject.toml.
 
 ## test-state-sync
 

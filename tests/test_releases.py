@@ -98,7 +98,7 @@ def test_releases_reports_unread_repos(run_releases, capsys):
 
 
 def test_release_is_not_a_publisher():
-    s = {"publishers": {"github"}, "hn": {"points": 0}, "lobsters": {"score": 0}, "primary": True}
+    s: pl.Story = {"publishers": {"github"}, "hn": {"points": 0}, "lobsters": {"score": 0}, "primary": True}
     assert pl.pre_score(s) == 1.0
 
 

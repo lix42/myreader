@@ -1,9 +1,10 @@
 ---
 title: Annotate Python function signatures
-status: todo
+status: done
 deps: []
 priority: low
 summary: mypy only checks bodies today; add signatures module by module, then tighten the config
+done: 2026-12-30
 ---
 # Annotate Python function signatures
 

@@ -15,3 +15,8 @@ files = ["*.py", "tests"]
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
+
+# Every function in the pipeline's own modules has a full signature. The tests don't need one.
+[[tool.mypy.overrides]]
+module = ["analyze", "cloudstore", "feedbin_fetch", "ideas", "pipeline", "reader", "selffetch", "sources"]
+disallow_untyped_defs = true

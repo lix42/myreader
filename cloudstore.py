@@ -8,7 +8,9 @@ IDs (not secrets) live in cloud.json. MYREADER_D1_ID overrides the database id (
 """
 import http.client, json, math, os, random, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Sequence
 from datetime import datetime, timezone
+from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, "cloud.json")))
@@ -21,9 +23,9 @@ RETRY_500 = 2       # a 500 may be a deterministic statement error, so only a co
 RETRY_BUDGET = 90   # seconds from the first retry until this process stops retrying; a step must fit about 150 s
 TIMEOUT = 30        # seconds per attempt
 _sleep, _clock = time.sleep, time.monotonic  # tests replace them
-_deadline = None    # set at the first retry of the process, shared by every request and worker thread
+_deadline: float | None = None     # set at the first retry of the process, shared by every request and worker thread
 
-def _token():
+def _token() -> str:
     t = os.environ.get("CLOUDFLARE_API_TOKEN")
     path = os.path.join(HERE, "cloudflare.env")
     if not t and os.path.exists(path):
@@ -32,7 +34,7 @@ def _token():
             if k.strip() == "CLOUDFLARE_API_TOKEN": t = v.strip().strip('"').strip("'")
     return t or "proxy-injected"
 
-def _retry_wait(attempt, retry_after=None):
+def _retry_wait(attempt: int, retry_after: str | None = None) -> float:
     """Seconds to wait before retry `attempt` (1-based): Retry-After (plus jitter, so worker threads don't wake
     together) when it is a finite number of seconds, else exponential backoff with jitter."""
     try:
@@ -42,14 +44,14 @@ def _retry_wait(attempt, retry_after=None):
     if math.isfinite(v): return max(v, 1.0) * random.uniform(1.0, 1.2)
     return min(2.0 ** attempt, 30.0) * random.uniform(0.75, 1.25)
 
-def _may_retry(wait):
+def _may_retry(wait: float) -> bool:
     """True (after sleeping `wait`) while the process-wide retry deadline allows it."""
     global _deadline
     if _deadline is None: _deadline = _clock() + RETRY_BUDGET
     if _clock() + wait > _deadline: return False
     _sleep(wait); return True
 
-def _req(method, path, body=None, ctype="application/json", raw=False, retry=True):
+def _req(method: str, path: str, body: Any = None, ctype: str = "application/json", raw: bool = False, retry: bool = True) -> Any:
     """One API call. Retries throttling, 5xx and network errors with backoff (all writes are upserts, keyed deletes or
     R2 puts, so a repeat is safe); pass retry=False for statements that aren't (migrations)."""
     data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
@@ -77,20 +79,20 @@ def _req(method, path, body=None, ctype="application/json", raw=False, retry=Tru
             raise SystemExit(f"Cloudflare network error on {where}{tries}: {type(e).__name__}")
 
 # ---------- D1 ----------
-def query(sql, params=None, retry=True):
+def query(sql: str, params: Sequence[Any] | None = None, retry: bool = True) -> list[dict[str, Any]]:
     """One statement with params, or several ;-separated statements without. Returns the last result's rows."""
-    body = {"sql": sql}
+    body: dict[str, Any] = {"sql": sql}
     if params: body["params"] = params
     r = _req("POST", f"/d1/database/{D1_ID}/query", body, retry=retry)
     if not r.get("success"): raise SystemExit(f"D1 error: {r.get('errors')}")
     return (r["result"][-1].get("results") or []) if r.get("result") else []
 
-def insert_rows(table, cols, rows, upsert_keys):
+def insert_rows(table: str, cols: Sequence[str], rows: Sequence[Sequence[Any]], upsert_keys: Sequence[str]) -> int:
     """Multi-row INSERT ... ON CONFLICT DO UPDATE, chunked under the bound-parameter limit."""
     if not rows: return 0
     per = max(1, MAX_PARAMS // len(cols))
     upd = ", ".join(f"{c}=excluded.{c}" for c in cols if c not in upsert_keys) or None
-    def one(chunk):
+    def one(chunk: Sequence[Sequence[Any]]) -> None:
         sql = (f"INSERT INTO {table} ({', '.join(cols)}) VALUES "
                + ", ".join("(" + ", ".join("?" * len(cols)) + ")" for _ in chunk)
                + f" ON CONFLICT ({', '.join(upsert_keys)}) DO " + (f"UPDATE SET {upd}" if upd else "NOTHING"))
@@ -98,22 +100,22 @@ def insert_rows(table, cols, rows, upsert_keys):
     with ThreadPoolExecutor(WORKERS) as ex: list(ex.map(one, [rows[i:i + per] for i in range(0, len(rows), per)]))
     return len(rows)
 
-def delete_rows(table, keys, key_rows):
+def delete_rows(table: str, keys: Sequence[str], key_rows: Sequence[Sequence[Any]]) -> int:
     per = max(1, MAX_PARAMS // len(keys))
-    def one(chunk):
+    def one(chunk: Sequence[Sequence[Any]]) -> None:
         cond = " OR ".join("(" + " AND ".join(f"{k}=?" for k in keys) + ")" for _ in chunk)
         query(f"DELETE FROM {table} WHERE {cond}", [v for r in chunk for v in r])
     with ThreadPoolExecutor(WORKERS) as ex: list(ex.map(one, [key_rows[i:i + per] for i in range(0, len(key_rows), per)]))
     return len(key_rows)
 
-def select_all(table, cols, order, page=1000):
-    out, off = [], 0
+def select_all(table: str, cols: Sequence[str], order: str, page: int = 1000) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []; off = 0
     while True:
         rows = query(f"SELECT {', '.join(cols)} FROM {table} ORDER BY {order} LIMIT ? OFFSET ?", [page, off])
         out += rows; off += page
         if len(rows) < page: return out
 
-def migrate(mdir=os.path.join(HERE, "migrations")):
+def migrate(mdir: str = os.path.join(HERE, "migrations")) -> list[str]:
     """Apply migrations/NNNN_*.sql in order, once each (recorded in schema_migrations)."""
     query("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)")
     done = {r["version"] for r in query("SELECT version FROM schema_migrations")}
@@ -130,12 +132,12 @@ def migrate(mdir=os.path.join(HERE, "migrations")):
     return applied
 
 # ---------- R2 (Markdown notes) ----------
-def _obj(key, bucket=None): return f"/r2/buckets/{bucket or CFG['r2_bucket']}/objects/{urllib.parse.quote(key)}"
+def _obj(key: str, bucket: str | None = None) -> str: return f"/r2/buckets/{bucket or CFG['r2_bucket']}/objects/{urllib.parse.quote(key)}"
 
-def r2_get(key, bucket=None):
+def r2_get(key: str, bucket: str | None = None) -> str | None:
     """Notes bucket by default; `bucket="mail"` reads the fetcher's newsletter bucket (0016), read-only."""
     b = _req("GET", _obj(key, CFG["mail_bucket"] if bucket == "mail" else None), raw=True)
     return None if b is None else b.decode("utf-8", "replace")
 
-def r2_put(key, text, ctype="text/markdown; charset=utf-8"):
+def r2_put(key: str, text: str, ctype: str = "text/markdown; charset=utf-8") -> None:
     _req("PUT", _obj(key), text.encode(), ctype=ctype, raw=True)
