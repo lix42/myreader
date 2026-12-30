@@ -1,8 +1,9 @@
 ---
 title: Run the email newsletter pilot
-status: doing
+status: done
 deps: []
 summary: Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
+done: "2026-12-30 #14"
 ---
 # Run the email newsletter pilot
 

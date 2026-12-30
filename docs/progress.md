@@ -62,12 +62,13 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## email-pilot
 
-**Status:** in progress
+**Status:** done
 **Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
 - 2026-12-09: 2026-12-09: receiver merged (PR #14) and deployed; bucket, n.xuli.dev routing, rule to the Worker, Feedbin destination (verification pending) and FEEDBIN_FORWARD_TO secret set up. Waiting on Li to verify the forward in Feedbin and sign up the pilot newsletters.
 - 2026-12-30: Compared Dec 9-30: all 11 issues from the 7 moved senders arrived, with the same extracted link titles as Feedbin's copy
+- 2026-12-30: Done. 7 senders moved (JavaScript Weekly, Frontend Focus, React Status, Node Weekly, Golang Weekly, This Week In React, Web Tools Weekly) and ran Dec 10-30, past the planned 1-2 weeks. All 11 issues arrived and matched Feedbin's copy. The newsletter mode for selffetch.py compare was not built: dry-run (0023) reports issues that never arrived. Not tried: CSS Weekly, TLDR and a Substack sender; put them in email-cutover's first batch.
 
 ## email-cutover
 
@@ -86,11 +87,12 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## haiku-article-summaries
 
-**Status:** in progress
-**Updated:** 2026-12-08
+**Status:** done
+**Updated:** 2026-12-30
 
 - 2026-12-08: filed. Goal: Fetch each summary-eligible candidate's article, have a fast model (Haiku) read it and write the 2-3 sentence summary; keep only the summary, never the article body in D1/R2. Fit to the Agent SDK app's structure.
 - 2026-12-08: Built reader.py, prompts/summarize.md and decision 0017; finalize prefers article summaries. Waiting on the API key in TechDaily for a real run.
+- 2026-12-30: Done. MYREADER_ANTHROPIC_API_KEY verified 2026-12-15 (#20). In D1, average summary length went from 87 characters (Dec 15) to 365 (Dec 16) and has stayed at 339-463 since; 88% of the stories classified Dec 28-30 have one. On Dec 17 all 18 digest cards had one, and three checked against their articles were accurate.
 
 ## fetcher-read-path
 

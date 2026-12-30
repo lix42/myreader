@@ -1,8 +1,9 @@
 ---
 title: Summaries from the full article, read by Haiku
-status: doing
+status: done
 deps: []
 summary: reader.py fetches each candidate's article and has Haiku write the 2-3 sentence summary; only the summary is kept (0017).
+done: "2026-12-30 #13"
 ---
 # Summaries from the full article, read by Haiku
 
