@@ -80,10 +80,12 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
 .vote:disabled { cursor: default; opacity: .5; }
 /* j/k keep the selected story out of the top and bottom fifth of the viewport (below the sticky bar) */
 .story { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 64px + 20vh); scroll-margin-bottom: 20vh; position: relative; }
+/* n/p put a section heading right below the sticky bar */
+#app > section { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 72px); }
 .story.sel::before { content: ""; position: absolute; inset: 8px auto 8px -12px; width: 3px; border-radius: 2px; background: var(--accent); }
-.keys { font: 400 11.5px/1.4 var(--mono); color: var(--muted); display: flex; gap: 10px; white-space: nowrap; min-width: 0; overflow: hidden; }
+.keys { font: 400 11.5px/1.4 var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 1px 10px; line-height: 1.45; white-space: nowrap; min-width: 0; }
 body.ideas-view .keys { visibility: hidden; }
-.keys kbd { font: 500 11px var(--mono); padding: 1px 5px; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; color: var(--fg); background: var(--bg); }
+.keys kbd { font: 500 11px/1 var(--mono); padding: 0 5px; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; color: var(--fg); background: var(--bg); }
 @media (max-width: 860px) { .keys { display: none; } }
 .empty { padding: 14px 0; color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); }
 .muted-list { margin: 0; padding: 0 0 0 18px; color: var(--muted); font-size: 13.5px; display: grid; gap: 4px; }
@@ -159,7 +161,7 @@ body.ideas-view .keys { visibility: hidden; }
 <header class="bar">
   <div class="wrap">
     <div class="brand">my<span>reader</span></div>
-    <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> next/prev</span><span><kbd>h</kbd>/<kbd>s</kbd> like</span><span><kbd>l</kbd> dislike</span><span><kbd>o</kbd>/<kbd>v</kbd> open</span><span><kbd>/</kbd> search rest</span></div>
+    <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> next/prev</span><span><kbd>n</kbd>/<kbd>p</kbd> section</span><span><kbd>h</kbd>/<kbd>s</kbd> like</span><span><kbd>l</kbd> dislike</span><span><kbd>o</kbd>/<kbd>v</kbd> open</span><span><kbd>/</kbd> search rest</span></div>
     <a class="viewlink" id="ideaslink" href="#ideas" title="FE demo ideas from the digest">Ideas</a>
     <nav class="nav" aria-label="Digest dates">
       <button class="iconbtn" id="prev" type="button" aria-label="Previous digest" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3L5 8l5 5"/></svg></button>
@@ -196,6 +198,7 @@ body.ideas-view .keys { visibility: hidden; }
   let eventsDoc = null;        // {exists, data} for current date
   let unsubEvents = null;
   let selectedId = null;       // story picked with j/k
+  let jumpedTo = null;         // aria-label of the section n/p landed on, until the reader moves some other way
   // everything else (0012): filter state, reset when the date changes
   const TAIL_PAGE = 60;
   let tailQuery = "", tailArea = "all", tailSort = "rank", tailLimit = TAIL_PAGE;
@@ -466,7 +469,7 @@ body.ideas-view .keys { visibility: hidden; }
           : h("div", { class: "empty", style: "margin-top:10px", text: all.length ? "No ideas with this status." : "No demo ideas yet." })));
   }
   function showIdeas() {
-    view = "ideas"; selectedId = null;
+    view = "ideas"; selectedId = null; jumpedTo = null;
     try { if (location.hash !== "#ideas") history.replaceState(null, "", "#ideas"); } catch (e) {}
     render(); window.scrollTo({ top: 0 });
   }
@@ -480,7 +483,7 @@ body.ideas-view .keys { visibility: hidden; }
     if (!date) return;
     view = "digest";
     if (date !== current || !unsubEvents) {
-      current = date; eventsDoc = null; eventsCreated = false; selectedId = null;
+      current = date; eventsDoc = null; eventsCreated = false; selectedId = null; jumpedTo = null;
       tailQuery = ""; tailArea = "all"; tailSort = "rank"; tailLimit = TAIL_PAGE;
       if (unsubEvents) unsubEvents();
       unsubEvents = db.collection("events").doc(date).onSnapshot((snap) => {
@@ -500,7 +503,7 @@ body.ideas-view .keys { visibility: hidden; }
     else if (d && (d !== current || view !== "digest")) show(d);
   });
 
-  // ---- keyboard: j/k move between stories, h or s like, l dislike, o or v open ----
+  // ---- keyboard: j/k move between stories, n/p between sections, h or s like, l dislike, o or v open ----
   function storyEl(id) { return app.querySelector('.story[data-id="' + CSS.escape(id) + '"]'); }
   function cardById(id) {
     const g = (digests.find((d) => d.id === current) || {}).data || {};
@@ -508,20 +511,52 @@ body.ideas-view .keys { visibility: hidden; }
     for (const c of g.tail || []) if (c.id === id) return c;
     return null;
   }
-  function select(el) {
+  const scrollMode = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  function select(el, scroll = true) {
     for (const x of app.querySelectorAll(".story.sel")) x.classList.remove("sel");
     if (!el) { selectedId = null; return; }
     selectedId = el.dataset.id; el.classList.add("sel");
-    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    if (scroll) el.scrollIntoView({ block: "nearest", behavior: scrollMode() });
   }
   function move(step) {
     const rows = [...app.querySelectorAll(".story")];
     if (!rows.length) return;
+    const from = selectedId ? null : sectionEls().find((s) => s.getAttribute("aria-label") === jumpedTo);
+    jumpedTo = null;
+    if (from) {  // n/p landed on a section without stories: carry on from there, not from the top of the page
+      const side = step > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+      const near = rows.filter((r) => from.compareDocumentPosition(r) & side);
+      if (near.length) select(near[step > 0 ? 0 : near.length - 1]);
+      else jumpedTo = from.getAttribute("aria-label");
+      return;
+    }
     const i = selectedId ? rows.findIndex((r) => r.dataset.id === selectedId) : -1;
     const next = i < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, i + step));
     select(rows[next]);
   }
+  const sectionEls = () => [...app.querySelectorAll(":scope > section")];
+  // Where the reader is: the section n/p just landed on (a short last section can't scroll up to the bar, so position
+  // alone would be wrong), else the selected story's if it is on screen, else the last heading that reached the bar.
+  function moveSection(step) {
+    const els = sectionEls();
+    if (!els.length) return;
+    const line = (parseFloat(getComputedStyle(els[0]).scrollMarginTop) || 0) + 8;
+    let i = els.findIndex((s) => s.getAttribute("aria-label") === jumpedTo), inside = false;
+    if (i < 0) {
+      const sel = selectedId ? storyEl(selectedId) : null, r = sel && sel.getBoundingClientRect();
+      if (r && r.bottom > line && r.top < window.innerHeight) {
+        i = els.indexOf(sel.closest("section"));
+        inside = sel !== els[i].querySelector(".story");
+      } else i = els.findLastIndex((s) => s.getBoundingClientRect().top <= line);
+      if (i >= 0 && els[i].getBoundingClientRect().top < line - 16) inside = true;
+    }
+    // like most players and editors, p goes to the start of the current section first, then to the one before
+    const to = els[Math.min(els.length - 1, Math.max(0, step < 0 && inside ? i : i + step))];
+    select(to.querySelector(".story"), false);
+    jumpedTo = to.getAttribute("aria-label");
+    to.scrollIntoView({ block: "start", behavior: scrollMode() });
+  }
+  for (const type of ["wheel", "touchmove", "mousedown"]) window.addEventListener(type, () => { jumpedTo = null; }, { passive: true });
   // Capture phase on window: the keys work wherever focus is on the page, the date picker included
   // (preventDefault also stops the letter from jumping the picker). Cmd/Ctrl/Alt combos stay with the browser.
   window.addEventListener("keydown", (e) => {
@@ -529,11 +564,14 @@ body.ideas-view .keys { visibility: hidden; }
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
     const k = e.key === "s" ? "h" : e.key === "v" ? "o" : e.key;  // s and v are aliases of h and o
-    if (t && t.tagName === "SELECT" && "jkhlo".includes(k)) t.blur();
+    if (t && t.tagName === "SELECT" && "jknphlo".includes(k)) t.blur();
     if (view === "ideas") return;
-    if (k === "/") { const q = document.getElementById("tailq"); if (q) { e.preventDefault(); q.focus(); q.scrollIntoView({ block: "center" }); } return; }
+    if (k === "/") { jumpedTo = null; const q = document.getElementById("tailq"); if (q) { e.preventDefault(); q.focus(); q.scrollIntoView({ block: "center" }); } return; }
     if (k === "j") { e.preventDefault(); move(1); }
     else if (k === "k") { e.preventDefault(); move(-1); }
+    else if (k === "n") { e.preventDefault(); moveSection(1); }
+    else if (k === "p") { e.preventDefault(); moveSection(-1); }
+    else if (/^(Arrow|Page|Home$|End$| $)/.test(k)) jumpedTo = null;  // scrolled by keyboard
     else if (k === "h" || k === "l" || k === "o") {
       if (!selectedId) { e.preventDefault(); move(1); return; }  // first press only picks the top story
       const card = cardById(selectedId);
