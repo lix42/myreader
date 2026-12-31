@@ -1,8 +1,9 @@
 ---
 title: Add quotes and notes on the digest page
-status: todo
+status: done
 deps: []
 summary: Inline editor for one quote and one note per story, hidden until asked for (0026)
+done: "2026-12-30 #34"
 ---
 # Add quotes and notes on the digest page
 

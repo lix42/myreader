@@ -129,7 +129,7 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## likes-page-editor
 
-**Status:** not started
+**Status:** done
 **Updated:** 2026-12-30
 
 - 2026-12-30: filed. Goal: Inline editor for one quote and one note per story, hidden until asked for (0026)
