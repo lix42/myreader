@@ -1,6 +1,6 @@
 # 0026: A website of liked articles, with quotes and notes
 
-Date: 2026-12-30 · Status: proposed (not built yet)
+Date: 2026-12-30 · Status: accepted (being built)
 
 ## Context
 - Li wants a small website of the articles liked on the digest page, each with an optional quote and note, grouped by

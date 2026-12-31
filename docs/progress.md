@@ -129,10 +129,14 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## likes-page-editor
 
-**Status:** not started
+**Status:** done
 **Updated:** 2026-12-30
 
 - 2026-12-30: filed. Goal: Inline editor for one quote and one note per story, hidden until asked for (0026)
+- 2026-12-30: Editor built in `page/digest.html` and published. The editor's element is built once and moved into each redraw; focus and selection are read before the rows are built, because moving the element drops focus. Redraws wait during an IME composition. Links appear only after the store has answered, so an editor never starts blank over a saved note. A failed save turns back into a draft.
+  For likes-data-sync: `quote` and `note` are empty strings when cleared, and annotation docs are never deleted. For likes-quote-suggestions: the editor reads `card.quotes`, a list of up to 3 strings.
+  Found on the way: `stories.map(storyRow)` passed the index as `tail`, so since 2026-12-05 every main story but the first in its section was drawn in the compact style and not recorded as seen. Fixed; "seen, not opened" had been missing from the learned interests since then.
+  Checked with Playwright against a stand-in database holding two real digests. Not yet checked by Li on the live page.
 
 ## likes-data-sync
 

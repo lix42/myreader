@@ -2,7 +2,7 @@
 <meta name="claude:search" content="A daily tech news digest page for a frontend engineer: ranked stories by section with like and dislike buttons, a filterable list of the rest of the day's run, and sources to consider. A second view lists frontend demo ideas (new web APIs and platform features) as a table with status filters. Similar to a newsletter reader or news aggregator.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Serif&display=swap">
 <style>
 /* Layout: one reading column; a sticky dateline bar; stories as ruled rows, not cards. Votes sit in a right-hand gutter. */
 :root {
@@ -13,6 +13,7 @@
   --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
   --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --serif: "IBM Plex Serif", Georgia, serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0f1218; --surface: #161a22; --fg: #e5e8ee; --muted: #949db0; --rule: #262c38;
@@ -83,7 +84,7 @@ section h2 .count { font: 500 12px var(--mono); letter-spacing: 0; color: var(--
 /* n/p put a section heading right below the sticky bar */
 #app > section { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 72px); }
 .story.sel::before { content: ""; position: absolute; inset: 8px auto 8px -12px; width: 3px; border-radius: 2px; background: var(--accent); }
-.keys { font: 400 11.5px/1.4 var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 1px 10px; line-height: 1.45; white-space: nowrap; min-width: 0; }
+.keys { font: 400 11.5px/1.4 var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: 1px 10px; line-height: 1.45; white-space: nowrap; min-width: 0; margin-block: -7px; }
 body.ideas-view .keys { visibility: hidden; }
 .keys kbd { font: 500 11px/1 var(--mono); padding: 0 5px; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; color: var(--fg); background: var(--bg); }
 @media (max-width: 860px) { .keys { display: none; } }
@@ -125,6 +126,34 @@ body.ideas-view .keys { visibility: hidden; }
 .story.tail .vote { width: 32px; height: 32px; border-radius: 8px; }
 .story.tail .vote svg { width: 16px; height: 16px; }
 .unsorted { font-style: italic; }
+/* quotes and notes (0026): two quiet links in the footer, and an editor that exists only while it is open */
+.ann { margin-left: auto; display: inline-flex; gap: 12px; align-items: center; font: 500 12.5px/1.4 var(--body); color: var(--muted); }
+.ann.saved { color: var(--up); }
+.ann.failed { color: var(--down); }
+.textbtn { border: 0; background: none; padding: 0; font: 500 12.5px/1.4 var(--body); color: var(--fg); cursor: pointer; text-decoration: underline; text-decoration-color: var(--vote-rule); text-underline-offset: 3px; }
+.textbtn:hover { text-decoration-color: currentColor; }
+.ann.quiet { opacity: 0; }
+.story:hover .ann.quiet, .story.sel .ann.quiet, .ann.quiet:focus-within { opacity: 1; }
+@media (hover: none) { .story:not(.sel) .ann.quiet { display: none; } }
+.ed { display: grid; gap: 8px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--rule); scroll-margin: calc(env(safe-area-inset-top, 0px) + 72px) 0 24px; }
+.ed label, .ed .lab { font: 600 12px/1.4 var(--body); color: var(--muted); }
+.ed .lab { display: flex; justify-content: space-between; }
+.ed .over { color: var(--down); }
+.ed textarea { width: 100%; min-height: 62px; max-height: 50vh; field-sizing: content; resize: vertical; font: 400 15px/1.5 var(--body); color: var(--fg); background: var(--surface); border: 1px solid var(--vote-rule); border-radius: 8px; padding: 8px 10px; }
+.ed textarea::placeholder { color: var(--muted); opacity: 1; }
+.quotes { display: grid; gap: 6px; margin-bottom: 6px; }
+.quotes button { text-align: left; border: 0; border-left: 2px solid var(--vote-rule); background: none; padding: 3px 0 3px 12px; font: 400 14.5px/1.5 var(--serif); cursor: pointer; }
+.quotes button:hover { border-left-color: var(--fg); }
+.ed .act { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.save { border: 0; border-radius: 8px; background: var(--fg); color: var(--bg); padding: 9px 16px; font: 500 13.5px/1.3 var(--body); cursor: pointer; }
+.save:disabled { opacity: .45; cursor: default; }
+.ed .act label { margin-left: auto; display: flex; gap: 7px; align-items: center; font-weight: 400; font-size: 13px; cursor: pointer; }
+.ed .act input { width: 15px; height: 15px; margin: 0; accent-color: var(--fg); }
+@media (max-width: 520px) {
+  .ed textarea { font-size: 16px; }  /* below 16px iOS zooms the page on focus */
+  .save { min-height: 44px; }
+  .ann .textbtn, .ed .act .textbtn, .ed .act label { padding-block: 12px; margin-block: -8px; }
+}
 .more { margin-top: 12px; font: 500 13px var(--body); padding: 9px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); cursor: pointer; }
 /* FE demo ideas (0018): the backlog as a table, its own view at #ideas */
 .viewlink { font: 500 12.5px/1 var(--mono); padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); text-decoration: none; white-space: nowrap; }
@@ -170,7 +199,7 @@ body.ideas-view .keys { visibility: hidden; }
 <header class="bar">
   <div class="wrap">
     <div class="brand">my<span>reader</span></div>
-    <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> next/prev</span><span><kbd>n</kbd>/<kbd>p</kbd> section</span><span><kbd>h</kbd>/<kbd>s</kbd> like</span><span><kbd>l</kbd> dislike</span><span><kbd>o</kbd>/<kbd>v</kbd> open</span><span><kbd>/</kbd> search rest</span></div>
+    <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>j</kbd>/<kbd>k</kbd> next/prev</span><span><kbd>n</kbd>/<kbd>p</kbd> section</span><span><kbd>h</kbd>/<kbd>s</kbd> like</span><span><kbd>l</kbd> dislike</span><span><kbd>o</kbd>/<kbd>v</kbd> open</span><span><kbd>q</kbd>/<kbd>c</kbd> quote/note</span><span><kbd>/</kbd> filter</span></div>
     <a class="viewlink" id="ideaslink" href="#ideas" title="FE demo ideas from the digest">Ideas</a>
     <nav class="nav" aria-label="Digest dates">
       <button class="iconbtn" id="prev" type="button" aria-label="Previous digest" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 3L5 8l5 5"/></svg></button>
@@ -210,6 +239,14 @@ body.ideas-view .keys { visibility: hidden; }
   let unsubEvents = null;
   let selectedId = null;       // story picked with j/k
   let jumpedTo = null;         // aria-label of the section n/p landed on, until the reader moves some other way
+  // quotes and notes (0026)
+  const QUOTE_MAX = 400;
+  const annotations = new Map();   // story_id -> annotation doc data, as saved
+  const annSaving = new Map();     // story_id -> doc being written; snapshots don't overwrite these
+  const drafts = new Map();        // story_id -> {card, date, quote, note, hidden, field, failed, el, sync}; lives until reload
+  let annReady = false;            // true once the store has answered, so an editor never starts blank over a saved note
+  let openId = null;               // story whose editor is open
+  let composing = false, renderLater = false;  // moving a textarea in the DOM breaks an IME composition, so redraws wait
   // everything else (0012): filter state, reset when the date changes
   const TAIL_PAGE = 60;
   let tailQuery = "", tailArea = "all", tailSort = "rank", tailLimit = TAIL_PAGE;
@@ -262,6 +299,127 @@ body.ideas-view .keys { visibility: hidden; }
     const doc = { story_id: card.id, digest_date: current, title: String(card.title || ""), url: String(card.url || ""), vote, updatedAt: nowIso() };
     votes.set(card.id, doc); render();
     serial("votes/" + card.id, () => db.collection("votes").doc(card.id).set(doc)).catch(writeFailed);
+  }
+
+  // annotations/<story_id>: one quote and one note per story (0026). The editor's element is built once per opening and
+  // moved into each redraw, so text, cursor and undo history survive whatever else changes on the page.
+  const isLiked = (id) => (votes.get(id) || {}).vote === 1;
+  const hasText = (a) => !!(a && (a.quote || a.note));
+  const suggestions = (card) => Array.isArray(card.quotes) ? card.quotes.filter((q) => typeof q === "string" && q.trim()).slice(0, 3) : [];
+  function draftValue(d) { return { quote: d.quote.trim(), note: d.note.trim(), hidden: d.hidden }; }
+  function isDirty(d) {
+    const v = draftValue(d), a = annotations.get(d.card.id) || {};
+    return v.quote !== (a.quote || "") || v.note !== (a.note || "") || v.hidden !== !!a.hidden;
+  }
+  const willLike = (d) => hasText(draftValue(d)) && !isLiked(d.card.id);
+  const canSave = (d) => canWrite && draftValue(d).quote.length <= QUOTE_MAX && (isDirty(d) || willLike(d));
+  function quoteSource(quote, card, before) {  // a trimmed suggestion is still the author's words, picked by Sonnet
+    if (!quote) return null;
+    if (before && before.quote === quote) return before.quote_source || "typed";
+    return suggestions(card).some((q) => q.includes(quote)) ? "suggested" : "typed";
+  }
+
+  function buildEditor(d) {
+    const { card } = d, close = () => closeEditor(true);
+    const field = (key, label, placeholder) => {
+      const id = "ed-" + key;
+      const ta = h("textarea", { id, rows: "2", placeholder, oninput: () => { d[key] = ta.value; d.sync(); }, onfocus: () => { d.field = key; } });
+      ta.value = d[key];
+      return [ta, h("label", { for: id, text: label })];
+    };
+    const [quote, quoteLabel] = field("quote", "Quote", suggestions(card).length ? "Type, paste or pick one below" : "Type or paste");
+    const [note, noteLabel] = field("note", "Note", "Your own words");
+    const count = h("span", { "aria-live": "polite" });
+    const hidden = h("input", { type: "checkbox", onchange: () => { d.hidden = hidden.checked; d.sync(); } });
+    hidden.checked = d.hidden;
+    const save = h("button", { class: "save", type: "button", onclick: () => saveDraft(d) });
+    const picks = suggestions(card).map((q) => h("button", { type: "button", text: q, onclick: () => {
+      quote.focus(); quote.select();
+      if (!document.execCommand("insertText", false, q)) { quote.value = q; d.quote = q; d.sync(); }  // execCommand keeps undo
+    } }));
+    d.el = h("div", { class: "ed", role: "group", "aria-label": "Quote and note" },
+      h("div", { class: "lab" }, quoteLabel, count), quote,
+      picks.length ? h("div", { class: "quotes" }, h("span", { class: "lab", text: "Suggested by Sonnet, word for word from the article" }), picks) : null,
+      noteLabel, note,
+      h("div", { class: "act" }, save,
+        h("button", { class: "textbtn", type: "button", onclick: () => { drafts.delete(card.id); close(); } }, "Cancel"),
+        h("label", {}, hidden, "Keep off the site")));
+    d.el.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Escape") { e.preventDefault(); close(); }
+      else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (canSave(d)) saveDraft(d); else if (!isDirty(d)) close(); }
+    });
+    d.el.addEventListener("compositionstart", () => { composing = true; });
+    d.el.addEventListener("compositionend", () => { composing = false; if (renderLater) setTimeout(render); });
+    d.sync = () => {
+      const n = d.quote.trim().length;
+      count.textContent = n > QUOTE_MAX - 50 ? n + " / " + QUOTE_MAX : "";
+      count.className = n > QUOTE_MAX ? "over" : "";
+      save.textContent = willLike(d) ? "Like and save" : "Save";
+      save.disabled = !canSave(d);
+    };
+    d.focus = (key) => { const ta = key === "note" ? note : quote; ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); };
+  }
+  function openEditor(id, key) {
+    const card = cardById(id);
+    if (!card || !db || !annReady || !(canWrite || drafts.has(id))) return;
+    if (openId !== id) {
+      if (openId) leaveEditor();
+      if (!drafts.has(id)) {
+        const a = annotations.get(id) || {};
+        drafts.set(id, { card, date: current, quote: a.quote || "", note: a.note || "", hidden: !!a.hidden, field: null, failed: false });
+      }
+      buildEditor(drafts.get(id));
+      openId = selectedId = id; jumpedTo = null;
+      render();
+    }
+    const d = drafts.get(id);
+    d.focus(key || d.field);
+    d.el.scrollIntoView({ block: "nearest", behavior: scrollMode() });
+  }
+  function leaveEditor() {  // an unchanged draft has nothing worth keeping
+    const d = drafts.get(openId);
+    if (d) { d.el = null; if (!isDirty(d)) drafts.delete(openId); }
+    openId = null; composing = false;
+  }
+  function closeEditor(refocus) {
+    const id = openId;
+    leaveEditor(); render();
+    const el = refocus && storyEl(id), b = el && el.querySelector(".ann button");
+    if (b) b.focus({ preventScroll: true });
+  }
+  function saveDraft(d) {
+    if (!canSave(d)) return;
+    const { card } = d, id = card.id, v = draftValue(d), before = annotations.get(id), like = willLike(d);
+    const doc = { story_id: id, digest_date: d.date, title: String(card.title || ""), url: String(card.url || ""),
+      quote: v.quote, quote_source: quoteSource(v.quote, card, before), note: v.note, hidden: v.hidden, updatedAt: nowIso() };
+    annotations.set(id, doc); annSaving.set(id, doc); drafts.delete(id);
+    closeEditor(true);
+    if (like) setVote(card, 1);
+    serial("annotations/" + id, () => db.collection("annotations").doc(id).set(doc)).then(() => {
+      if (annSaving.get(id) === doc) annSaving.delete(id);
+    }, (e) => {  // never lose the text: it goes back to being a draft
+      if (annSaving.get(id) === doc) annSaving.delete(id);
+      if (annotations.get(id) === doc) {
+        if (before) annotations.set(id, before); else annotations.delete(id);
+        if (!drafts.has(id)) drafts.set(id, d);
+        drafts.get(id).failed = true;
+      }
+      if (e && e.code === "not_granted") writeFailed(e); else { console.warn("write failed", e && e.code); render(); }
+    });
+  }
+  function annotationLinks(card) {
+    const id = card.id, d = drafts.get(id), a = annotations.get(id);
+    if (!annReady || openId === id) return null;
+    const btn = (key, label, name) => h("button", { class: "textbtn", type: "button", "data-ann": id + "/" + label, "aria-label": name, onclick: () => openEditor(id, key) }, label);
+    if (d && d.failed) return h("span", { class: "ann failed" }, "Couldn't save.", btn(null, "Open draft"));
+    if (d) return h("span", { class: "ann" }, "Unsaved draft.", btn(null, "Continue", "Continue the draft"));
+    if (hasText(a) || (a && a.hidden)) {
+      const what = a.quote && a.note ? "Quote and note saved" : a.quote ? "Quote saved" : a.note ? "Note saved" : "";
+      return h("span", { class: "ann saved" }, what ? what + (a.hidden ? ", kept off the site." : ".") : "Kept off the site.", canWrite ? btn(null, "Edit", "Edit quote and note") : null);
+    }
+    if (!canWrite) return null;
+    return h("span", { class: "ann" + (isLiked(id) ? "" : " quiet") }, btn("quote", "Quote", "Add a quote"), btn("note", "Note", "Add a note"));
   }
 
   // follows/<id>: {origin_key, title, feed_url, follow, updatedAt}; the next weekday run registers it for our fetcher (0024)
@@ -360,7 +518,9 @@ body.ideas-view .keys { visibility: hidden; }
           o ? h("span", { class: "origin " + String(o.status || "").replace(/[^a-z]/g, ""), title: ost[1] },
             o.key, ost[0] ? h("span", { class: "st", text: " · " + ost[0] }) : null) : null,
           feed ? h("a", { href: feed, target: "_blank", rel: "noopener", title: "Feed found for this site", text: "feed ↗" }) : null,
-          typeof card.score === "number" ? h("span", { title: "Final score", text: "score " + card.score.toFixed(2) }) : null)),
+          typeof card.score === "number" ? h("span", { title: "Final score", text: "score " + card.score.toFixed(2) }) : null,
+          annotationLinks(card)),
+        openId === card.id ? drafts.get(card.id).el : null),
       h("div", { class: "votes" },
         h("button", { class: "vote up", type: "button", "aria-pressed": v === 1 ? "true" : "false", "aria-label": "More like this", disabled: !canWrite, onclick: () => setVote(card, 1) }),
         h("button", { class: "vote down", type: "button", "aria-pressed": v === -1 ? "true" : "false", "aria-label": "Less like this", disabled: !canWrite, onclick: () => setVote(card, -1) })));
@@ -370,6 +530,11 @@ body.ideas-view .keys { visibility: hidden; }
   }
 
   function render() {
+    if (composing) { renderLater = true; return; }
+    renderLater = false;
+    const ae = document.activeElement;  // read before the open editor moves into the new rows, which drops its focus
+    const edFocus = ae && ae.closest(".ed") ? [ae, ae.selectionStart, ae.selectionEnd, ae.selectionDirection, ae.scrollTop] : null;
+    if (openId) drafts.get(openId).sync();
     ideasLink.toggleAttribute("aria-current", view === "ideas");
     document.body.classList.toggle("ideas-view", view === "ideas");
     if (view === "ideas") { ideasLink.setAttribute("aria-current", "page"); renderIdeas(); return; }
@@ -397,7 +562,7 @@ body.ideas-view .keys { visibility: hidden; }
       const stories = Array.isArray(s.stories) ? s.stories : [];
       kids.push(h("section", { "aria-label": s.title || SECTION_TITLES[s.key] || s.key },
         h("h2", {}, s.title || SECTION_TITLES[s.key] || s.key, h("span", { class: "count", text: String(stories.length) })),
-        stories.length ? h("ol", { class: "stories" }, stories.map(storyRow)) : h("div", { class: "empty", text: "Nothing cleared the bar today." })));
+        stories.length ? h("ol", { class: "stories" }, stories.map((c) => storyRow(c))) : h("div", { class: "empty", text: "Nothing cleared the bar today." })));
     }
     const muted = Array.isArray(g.muted) ? g.muted : [];
     if (muted.length) kids.push(h("section", { "aria-label": "Muted" },
@@ -429,10 +594,16 @@ body.ideas-view .keys { visibility: hidden; }
             : x.feed_url ? h("button", { class: "follow", type: "button", "data-follow": x.origin_key, "aria-pressed": on ? "true" : "false",
               "aria-label": "Follow " + (x.title || x.origin_key), disabled: !canWrite, onclick: () => setFollow(x, !on) }, on ? "Will follow" : "Follow") : null);
       }))));
-    const ae = document.activeElement, refocus = ae && ae.id === "tailq" ? [ae.selectionStart, ae.selectionEnd] : null;
-    const followKey = ae && ae.dataset ? ae.dataset.follow : null;
+    const refocus = ae && ae.id === "tailq" ? [ae.selectionStart, ae.selectionEnd] : null;
+    const followKey = ae && ae.dataset ? ae.dataset.follow : null, annKey = ae && ae.dataset ? ae.dataset.ann : null;
     app.replaceChildren(...kids);
     if (followKey) { const b = app.querySelector('[data-follow="' + CSS.escape(followKey) + '"]'); if (b) b.focus({ preventScroll: true }); }
+    if (annKey) { const b = app.querySelector('[data-ann="' + CSS.escape(annKey) + '"]'); if (b) b.focus({ preventScroll: true }); }
+    if (edFocus && edFocus[0].isConnected) {
+      const [el, from, to, dir, top] = edFocus;
+      el.focus({ preventScroll: true });
+      if (el.tagName === "TEXTAREA") { el.setSelectionRange(from, to, dir); el.scrollTop = top; }
+    }
     if (refocus) { const q = document.getElementById("tailq"); if (q) { q.focus(); q.setSelectionRange(...refocus); } }
     if (selectedId) { const el = storyEl(selectedId); if (el) el.classList.add("sel"); else selectedId = null; }
     if (io) { io.disconnect(); for (const el of app.querySelectorAll(".story:not(.tail)")) io.observe(el); }
@@ -529,6 +700,7 @@ body.ideas-view .keys { visibility: hidden; }
     if (!date) return;
     view = "digest";
     if (date !== current || !unsubEvents) {
+      if (openId) leaveEditor();  // the draft stays with its story
       current = date; eventsDoc = null; eventsCreated = false; selectedId = null; jumpedTo = null;
       tailQuery = ""; tailArea = "all"; tailSort = "rank"; tailLimit = TAIL_PAGE;
       if (unsubEvents) unsubEvents();
@@ -549,7 +721,7 @@ body.ideas-view .keys { visibility: hidden; }
     else if (d && (d !== current || view !== "digest")) show(d);
   });
 
-  // ---- keyboard: j/k move between stories, n/p between sections, h or s like, l dislike, o or v open ----
+  // ---- keyboard: j/k move between stories, n/p between sections, h or s like, l dislike, o or v open, q quote, c note ----
   function storyEl(id) { return app.querySelector('.story[data-id="' + CSS.escape(id) + '"]'); }
   function cardById(id) {
     const g = (digests.find((d) => d.id === current) || {}).data || {};
@@ -610,7 +782,7 @@ body.ideas-view .keys { visibility: hidden; }
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))) return;
     const k = e.key === "s" ? "h" : e.key === "v" ? "o" : e.key;  // s and v are aliases of h and o
-    if (t && t.tagName === "SELECT" && "jknphlo".includes(k)) t.blur();
+    if (t && t.tagName === "SELECT" && "jknphloqc".includes(k)) t.blur();
     if (view === "ideas") return;
     if (k === "/") { jumpedTo = null; const q = document.getElementById("tailq"); if (q) { e.preventDefault(); q.focus(); q.scrollIntoView({ block: "center" }); } return; }
     if (k === "j") { e.preventDefault(); move(1); }
@@ -618,20 +790,23 @@ body.ideas-view .keys { visibility: hidden; }
     else if (k === "n") { e.preventDefault(); moveSection(1); }
     else if (k === "p") { e.preventDefault(); moveSection(-1); }
     else if (/^(Arrow|Page|Home$|End$| $)/.test(k)) jumpedTo = null;  // scrolled by keyboard
-    else if (k === "h" || k === "l" || k === "o") {
+    else if ("hloqc".includes(k)) {
       if (!selectedId) { e.preventDefault(); move(1); return; }  // first press only picks the top story
       const card = cardById(selectedId);
       if (!card) return;
       e.preventDefault();
       if (k === "h") setVote(card, 1);
       else if (k === "l") setVote(card, -1);
+      else if (k === "q") openEditor(selectedId, "quote");
+      else if (k === "c") openEditor(selectedId, "note");
       else { const a = storyEl(selectedId)?.querySelector("h3 a"); if (a) a.click(); }
     }
   }, true);
 
-  // back to the page: jump to the newest digest unless it is already showing
+  // back to the page: jump to the newest digest unless it is already showing, or an editor is open (coming back from
+  // the article with a quote to paste)
   function toNewest() {
-    if (view === "ideas" || !digests.length || current === digests[0].id) return;
+    if (view === "ideas" || openId || !digests.length || current === digests[0].id) return;
     show(digests[0].id);
   }
   window.addEventListener("focus", toNewest);
@@ -648,6 +823,7 @@ body.ideas-view .keys { visibility: hidden; }
       fillPicker();
       const want = location.hash.slice(1);
       if (view === "ideas" || (!current && want === "ideas")) { if (view !== "ideas") showIdeas(); else render(); return; }
+      if (unsubEvents && digests.some((d) => d.id === current)) { render(); return; }  // same digest: keep the scroll position
       show(current || (digests.some((d) => d.id === want) ? want : digests[0].id));
     }, (e) => { clearTimeout(slow); showState("Digests unavailable", "The digest store stopped answering (" + (e && e.code) + "). Reload the page to try again."); });
     db.collection("demo_ideas").doc("all").onSnapshot((snap) => {
@@ -656,6 +832,13 @@ body.ideas-view .keys { visibility: hidden; }
     }, () => { ideasDoc = { exists: false, data: {} }; if (view === "ideas") render(); });
     db.collection("votes").limit(1000).onSnapshot((snap) => {
       for (const d of snap.docs) if (d.exists) votes.set(d.id, d.data());
+      render();
+    }, () => {});
+    db.collection("annotations").limit(1000).onSnapshot((snap) => {
+      annotations.clear();
+      for (const d of snap.docs) if (d.exists) annotations.set(d.id, d.data());
+      for (const [id, doc] of annSaving) annotations.set(id, doc);
+      if (!snap.metadata.fromCache) annReady = true;
       render();
     }, () => {});
     db.collection("follows").limit(1000).onSnapshot((snap) => {

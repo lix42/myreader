@@ -54,8 +54,7 @@ graph TD
 - [ ] [Copy likes, quotes and notes to the site's database](tasks/likes-data-sync.md) — annotations table in myreader, a separate myreader-likes D1, and a run step that keeps it in step (0026)
 - [ ] [Make the liked articles site public](tasks/likes-go-public.md) — Remove the sign-in once Li has looked through the site and says so (0026) · **waits on** `likes-launch` · **blocked**
 - [ ] [Launch the site privately on likes.xuli.dev](tasks/likes-launch.md) — CI deploy, custom domain, two redirects, Cloudflare Access sign-in, and the first copy of existing likes (0026) · **waits on** `likes-site`
-- [ ] [Add quotes and notes on the digest page](tasks/likes-page-editor.md) — Inline editor for one quote and one note per story, hidden until asked for (0026)
-- [ ] [Suggest quotes with Sonnet](tasks/likes-quote-suggestions.md) — The run prepares up to 3 word-for-word quotes per main story for the editor (0026) · **waits on** `likes-page-editor`
+- [ ] [Suggest quotes with Sonnet](tasks/likes-quote-suggestions.md) — The run prepares up to 3 word-for-word quotes per main story for the editor (0026)
 - [ ] [Build the liked articles site](tasks/likes-site.md) — TanStack Start app in site/: list by day, tags, search and the design system, on local sample data (0026) · **waits on** `likes-data-sync`
 - [ ] [Take feed activity from our fetcher](tasks/registry-activity-from-fetcher.md) — sources.py sync computes status and cadence from Feedbin entries, and the fetcher schedules by them
 - [ ] [Test D1/R2 state sync with a fake API](tasks/test-state-sync.md) — cover state-pull/push, notes and source writes against a stubbed cloudstore
@@ -64,6 +63,7 @@ graph TD
 - [x] [Run the email newsletter pilot](tasks/email-pilot.md) — Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
 - [x] [Check fetcher new-item counts before cutover](tasks/fetcher-new-item-check.md) — 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new
 - [x] [Summaries from the full article, read by Haiku](tasks/haiku-article-summaries.md) — reader.py fetches each candidate's article and has Haiku write the 2-3 sentence summary; only the summary is kept (0017).
+- [x] [Add quotes and notes on the digest page](tasks/likes-page-editor.md) — Inline editor for one quote and one note per story, hidden until asked for (0026)
 - [x] [Link pending newsletters to their email sender](tasks/link-pending-self-newsletters.md) — add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters · **low priority**
 - [x] [Fix registry duplicates and zero cadence](tasks/registry-dupes-cadence.md) — Pragmatic Engineer x3 and Kent C. Dodds x3 rows; cadence_days 0 / 0.03 for multi-post newsletters
 - [x] [Annotate Python function signatures](tasks/type-signatures.md) — mypy only checks bodies today; add signatures module by module, then tighten the config · **low priority**
