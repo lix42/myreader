@@ -115,7 +115,7 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## fetcher-prerun-refresh
 
-**Status:** in progress
+**Status:** done
 **Updated:** 2027-01-01
 
 - 2026-12-30: filed. Goal: About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
