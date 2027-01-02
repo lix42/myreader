@@ -88,7 +88,7 @@ describe("runOnce", () => {
     const st = state(db, "s_webkit");
     expect(st).toMatchObject({ last_http: 200, errors: 0, etag: '"v1"', fetches: 1, last_new: 2, last_entry_at: "2026-12-02T18:00:00Z",
       url: "https://webkit.org/feed/", final_url: null });
-    expect(String(st.next_fetch_at) > "2026-12-04T17:59:59Z").toBe(true); // daily poster: about 6 h later
+    expect(st.next_fetch_at).toBe("2026-12-04T16:00:00Z"); // a daily poster's 6 h, moved up to 8:00 PT (0027)
   });
 
   it("polls the watchlist repos' releases.atom as kind release, at most half a batch per run (0022)", async () => {
@@ -234,6 +234,28 @@ describe("runOnce", () => {
     expect((await runOnce({ db: db.asD1(), fetch: f, now: T0, cfg })).due).toBe(3);
     expect((await runOnce({ db: db.asD1(), fetch: f, now: hours(0.2), cfg })).due).toBe(2);
     expect((await runOnce({ db: db.asD1(), fetch: f, now: hours(0.4), cfg })).due).toBe(0);
+  });
+
+  it("reads every active feed and release before the digest run, ahead of a backlog of quiet feeds (0027)", async () => {
+    const xml = feed(fx("rss2.xml"));
+    const routes: Record<string, Route> = {};
+    const add = (id: string, status: string) => {
+      addSource(db, id, `https://${id}.example/feed`, { status, cadence_days: 30 });
+      routes[`https://${id}.example/feed`] = xml;
+    };
+    for (let i = 0; i < 90; i++) add(`a${i}`, "active");
+    for (let i = 0; i < 100; i++) add(`d${i}`, "dead");
+    const repos = Array.from({ length: 38 }, (_, i) => `o/r${i}`);
+    for (const r of repos) routes[`https://github.com/${r}/releases.atom`] = xml;
+    const { f } = fakeFetch(routes);
+    const run = (now: Date, batch = CONFIG.batch) =>
+      runOnce({ db: db.asD1(), fetch: f, now, cfg: { ...CONFIG, batch }, releases: repos });
+    await run(new Date("2026-12-04T05:00:00Z"), 500); // Thursday 9 PM PT: everything once
+    // and the dead feeds have been overdue for longer than the active ones
+    db.db.prepare("UPDATE fetch_state SET next_fetch_at = '2026-12-04T15:00:00Z' WHERE source_id LIKE 'd%'").run();
+    for (const m of ["00", "10", "20", "30"]) await run(new Date(`2026-12-04T16:${m}:00Z`)); // 8:00 to 8:30 PT
+    const missed = db.rows("SELECT source_id FROM fetch_state WHERE source_id NOT LIKE 'd%' AND last_fetch_at < '2026-12-04T16:00:00Z'");
+    expect(missed).toEqual([]);
   });
 
   it("prunes items past retention and does not bring them back", async () => {

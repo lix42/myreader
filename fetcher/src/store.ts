@@ -59,7 +59,8 @@ export interface ItemRow {
 
 const qs = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
-/** Sources due now: never fetched, past next_fetch_at, or whose registry feed URL changed. Never-fetched first.
+/** Sources due now: never fetched, past next_fetch_at, or whose registry feed URL changed. Never-fetched first,
+ *  then active feeds, so a backlog of quiet ones can't hold up the refresh before the digest run (0027).
  *  Feeds with tier `ignore` are skipped: the digest drops everything they post (0002). */
 export async function dueSources(db: D1Database, now: string, cfg: FetcherConfig, limit: number): Promise<DueSource[]> {
   const sql = `
@@ -71,7 +72,7 @@ export async function dueSources(db: D1Database, now: string, cfg: FetcherConfig
       AND COALESCE(s.tier, '') <> 'ignore'
       AND (s.feed_url LIKE 'http://%' OR s.feed_url LIKE 'https://%')
       AND (f.source_id IS NULL OR f.next_fetch_at <= ? OR f.url <> s.feed_url)
-    ORDER BY f.next_fetch_at IS NOT NULL, f.next_fetch_at, s.source_id
+    ORDER BY f.next_fetch_at IS NOT NULL, s.status <> 'active', f.next_fetch_at, s.source_id
     LIMIT ?`;
   const r = await db.prepare(sql).bind(...cfg.kinds, ...cfg.statuses, now, limit).all<DueSource>();
   return r.results ?? [];

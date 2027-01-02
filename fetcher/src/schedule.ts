@@ -37,6 +37,38 @@ export function intervalHours(i: ScheduleInput, cfg: FetcherConfig): number {
   return Math.min(h * (1 + 0.1 * jitter(i.sourceId)), Math.max(cfg.max_backoff_hours, i.retryAfterS ? i.retryAfterS / 3600 : 0));
 }
 
+/** How far local time in `tz` is ahead of UTC at `t`, in ms. */
+function tzOffsetMs(t: number, tz: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric",
+    day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(t);
+  const p = (type: string) => Number(parts.find((x) => x.type === type)!.value);
+  return Date.UTC(p("year"), p("month") - 1, p("day"), p("hour"), p("minute"), p("second")) - Math.floor(t / 1000) * 1000;
+}
+
+/** The next time after `now` that active feeds are refreshed for the digest run (0027); null if no weekday is set. */
+export function nextPrerun(now: Date, cfg: FetcherConfig): Date | null {
+  const { tz, start, weekdays } = cfg.prerun;
+  const [hh, mm] = start.split(":").map(Number) as [number, number];
+  const today = new Date(now.getTime() + tzOffsetMs(now.getTime(), tz)); // local date in its UTC fields
+  for (let d = 0; d <= 7; d++) {
+    const local = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + d, hh, mm);
+    if (!weekdays.includes(new Date(local).getUTCDay())) continue;
+    // The offset depends on the answer, so correct twice: the first guess can be on the other side of a DST change.
+    const guess = local - tzOffsetMs(local, tz);
+    const at = local - tzOffsetMs(guess, tz);
+    if (at > now.getTime()) return new Date(at);
+  }
+  return null;
+}
+
+/**
+ * When to poll next: after the source's interval, except that a healthy active feed never skips the refresh before the
+ * digest run (0027). A poll due later moves up to it; one due less than active_min before it waits for it, so the feed
+ * isn't polled twice within that time. Failing feeds keep their backoff, and Retry-After wins.
+ */
 export function nextFetchAt(now: Date, i: ScheduleInput, cfg: FetcherConfig): Date {
-  return new Date(now.getTime() + intervalHours(i, cfg) * 3600_000);
+  const next = new Date(now.getTime() + intervalHours(i, cfg) * 3600_000);
+  if (i.status !== "active" || i.errors > 0 || i.retryAfterS) return next;
+  const prerun = nextPrerun(now, cfg);
+  return prerun && next.getTime() > prerun.getTime() - cfg.interval_hours.active_min * 3600_000 ? prerun : next;
 }

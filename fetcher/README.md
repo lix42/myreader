@@ -14,7 +14,7 @@ pages without RSS come next, in that order.
 | `src/channels/email.ts` | MIME → issue: sender (List-Id, else From), subject, date, web version link, cleaned HTML |
 | `src/poll.ts` | One run: due sources (not feeds with tier `ignore`) → fetch → parse → new items and state, then prune |
 | `src/channels/rss.ts` | RSS 2.0 / RDF / Atom / JSON Feed parser. Later channels go next to it |
-| `src/schedule.ts` | Poll interval from registry status, cadence and errors |
+| `src/schedule.ts` | Poll interval from registry status, cadence and errors, and the refresh before the digest run ([0027](../docs/decisions/0027-refresh-before-the-digest-run.md)) |
 | `src/http.ts` | Conditional GET with timeout, size cap and charset decoding |
 | `src/store.ts` | D1 queries (reads `sources` and the watchlist repos' state; writes only `fetch_state` and `fetched_items`) |
 | `test/` | Vitest, with a D1 stand-in on `node:sqlite` built from `../migrations`; fixture emails in `test/fixtures/mail/` |

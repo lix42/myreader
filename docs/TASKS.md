@@ -45,11 +45,11 @@ graph TD
 
 **Legend:** `[ ]` todo · `[~]` doing · `[x]` done · `[-]` closed. Each task file's frontmatter is the source of truth; query with `tasks ready`, `tasks show <id>`.
 
+- [~] [Refresh active feeds just before the digest run](tasks/fetcher-prerun-refresh.md) — About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
 - [~] [Read the digest from our fetcher, dry run first](tasks/fetcher-read-path.md) — selffetch.py pull + read_from switch + daily dry-run beside Feedbin (0023)
 - [ ] [Run the daily digest as a cron app](tasks/cron-app.md) — Parked spike: GitHub Actions cron + daily.py + Claude API, digest page on a D1-backed Worker (docs/findings/2026-12-08-cron-app-spike.md) · **low priority**
 - [ ] [Read newsletters from the fetcher](tasks/email-cutover.md) — pipeline.py fetch reads self-received issues from fetched_items + R2 in Feedbin's entry shape; confirm strip on the page; stop forwarding
 - [ ] [Fix the five feeds the fetcher never reached](tasks/fetcher-broken-feeds.md) — GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap · **low priority**
-- [ ] [Refresh active feeds just before the digest run](tasks/fetcher-prerun-refresh.md) — About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
 - [ ] [Switch RSS to our fetcher](tasks/fetcher-rss-cutover.md) — After a few days of dry runs, set read_from.rss to self, with Li's OK · **waits on** `fetcher-read-path`, `fetcher-prerun-refresh`, `registry-activity-from-fetcher`
 - [ ] [Copy likes, quotes and notes to the site's database](tasks/likes-data-sync.md) — annotations table in myreader, a separate myreader-likes D1, and a run step that keeps it in step (0026)
 - [ ] [Make the liked articles site public](tasks/likes-go-public.md) — Remove the sign-in once Li has looked through the site and says so (0026) · **waits on** `likes-launch` · **blocked**
