@@ -336,6 +336,12 @@
    "unchecked": 6
   },
   "active_cadence_fraction": 0.25,
+  "prerun": {
+   "_note": "Refresh before the digest run (docs/decisions/0027): on these weekdays (0 = Sunday) healthy active feeds and release feeds come due at this local time, in batches of `batch` every 10 minutes, so all of them are read before the run at 8:40. start is HH:MM. Four batches fit: start earlier once active feeds plus release repos near 160.",
+   "tz": "America/Los_Angeles",
+   "start": "08:00",
+   "weekdays": [1, 2, 3, 4, 5]
+  },
   "max_backoff_hours": 168,
   "batch": 40,
   "concurrency": 6,

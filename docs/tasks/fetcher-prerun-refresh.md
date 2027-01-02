@@ -1,8 +1,9 @@
 ---
 title: Refresh active feeds just before the digest run
-status: todo
+status: done
 deps: []
 summary: About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
+done: "2027-01-01 #35"
 ---
 # Refresh active feeds just before the digest run
 

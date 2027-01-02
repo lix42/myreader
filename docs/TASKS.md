@@ -49,8 +49,7 @@ graph TD
 - [ ] [Run the daily digest as a cron app](tasks/cron-app.md) — Parked spike: GitHub Actions cron + daily.py + Claude API, digest page on a D1-backed Worker (docs/findings/2026-12-08-cron-app-spike.md) · **low priority**
 - [ ] [Read newsletters from the fetcher](tasks/email-cutover.md) — pipeline.py fetch reads self-received issues from fetched_items + R2 in Feedbin's entry shape; confirm strip on the page; stop forwarding
 - [ ] [Fix the five feeds the fetcher never reached](tasks/fetcher-broken-feeds.md) — GitHub Engineering 404, Polygon 404, egghead 403, React Native Radio timeout, HugoGiraudel over 4 MB cap · **low priority**
-- [ ] [Refresh active feeds just before the digest run](tasks/fetcher-prerun-refresh.md) — About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
-- [ ] [Switch RSS to our fetcher](tasks/fetcher-rss-cutover.md) — After a few days of dry runs, set read_from.rss to self, with Li's OK · **waits on** `fetcher-read-path`, `fetcher-prerun-refresh`, `registry-activity-from-fetcher`
+- [ ] [Switch RSS to our fetcher](tasks/fetcher-rss-cutover.md) — After a few days of dry runs, set read_from.rss to self, with Li's OK · **waits on** `fetcher-read-path`, `registry-activity-from-fetcher`
 - [ ] [Copy likes, quotes and notes to the site's database](tasks/likes-data-sync.md) — annotations table in myreader, a separate myreader-likes D1, and a run step that keeps it in step (0026)
 - [ ] [Make the liked articles site public](tasks/likes-go-public.md) — Remove the sign-in once Li has looked through the site and says so (0026) · **waits on** `likes-launch` · **blocked**
 - [ ] [Launch the site privately on likes.xuli.dev](tasks/likes-launch.md) — CI deploy, custom domain, two redirects, Cloudflare Access sign-in, and the first copy of existing likes (0026) · **waits on** `likes-site`
@@ -62,6 +61,7 @@ graph TD
 - [x] [Resolve feeds listed in two tiers](tasks/dedupe-tier-lists.md) — AWS Architecture Blog is in both t2_eng_ai and t3_keyword_gated in tiers.json
 - [x] [Run the email newsletter pilot](tasks/email-pilot.md) — Set up n.xuli.dev routing, bucket and Feedbin forward; move 5-10 newsletters; compare against Feedbin for 1-2 weeks
 - [x] [Check fetcher new-item counts before cutover](tasks/fetcher-new-item-check.md) — 12-07 logged 79 new items vs ~35-47 on other days; confirm no re-baseline or dedup gap counted old items as new
+- [x] [Refresh active feeds just before the digest run](tasks/fetcher-prerun-refresh.md) — About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
 - [x] [Summaries from the full article, read by Haiku](tasks/haiku-article-summaries.md) — reader.py fetches each candidate's article and has Haiku write the 2-3 sentence summary; only the summary is kept (0017).
 - [x] [Add quotes and notes on the digest page](tasks/likes-page-editor.md) — Inline editor for one quote and one note per story, hidden until asked for (0026)
 - [x] [Link pending newsletters to their email sender](tasks/link-pending-self-newsletters.md) — add-newsletter rows stay pending when the issues arrive by email (sync only links Feedbin subscriptions); link them via confirm_match in merge_self_newsletters · **low priority**

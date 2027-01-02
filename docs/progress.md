@@ -115,10 +115,11 @@ How each task is actually being carried out. One `##` section per task; append e
 
 ## fetcher-prerun-refresh
 
-**Status:** not started
-**Updated:** 2026-12-30
+**Status:** done
+**Updated:** 2027-01-01
 
 - 2026-12-30: filed. Goal: About 1 in 10 posts reach the fetcher after the run Feedbin made; poll active feeds shortly before 8:40 AM PT
+- 2027-01-01: Healthy active feeds and release feeds come due at 8:00 AM PT on weekdays (`fetcher.prerun`, 0027), and active feeds go first in every batch. By the fetcher's own data since Dec 9, 157 of 773 active-feed posts missed their run; 14 of those were published after 8:00. Still to check after the deploy: the first weekday refresh in the Worker's state.
 
 ## registry-activity-from-fetcher
 
